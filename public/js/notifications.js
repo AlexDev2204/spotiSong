@@ -131,7 +131,7 @@ const Notifications = (() => {
           push({ type: 'personality',
             title: 'Tu personalidad musical: ' + data.archetype.emoji + ' ' + data.archetype.name,
             body: data.soulmate
-              ? 'Tu alma gemela musical es ' + data.soulmate.name + ' (' + data.soulmate.score + '% compatible).'
+              ? 'Tu alma gemela musical tiene ' + data.soulmate.score + '% de compatibilidad contigo.'
               : 'Descubre tus rasgos, tus géneros y tu alma gemela musical.',
             actionLabel: 'Ver mi personalidad', actionHref: '#/personality' });
         }

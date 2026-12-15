@@ -123,7 +123,7 @@ exports.getPersonality = async userId => {
       const shared = topArtists.map(a => a.name)
         .filter(name => theirs.artists.has(name)).slice(0, 3);
       soulmate = {
-        name: other.displayName || other.username,
+        userId: String(other._id),
         score, sharedArtists: shared,
         theirGenre: top(theirs.genres, 1)[0]?.name || ''
       };

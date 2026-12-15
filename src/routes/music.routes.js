@@ -176,6 +176,61 @@ router.get('/personality', requireAuth, async (req, res) => {
   }
 });
 
+// Match alma gemela: Premium, una sola vez, nombres solo tras aceptar
+const SoulmateMatch = require('../models/SoulmateMatch');
+const safeName = u => {
+  const n = String(u?.displayName || '').trim();
+  return n && !n.includes('@') ? n : 'Usuario spotiSong';
+};
+const isPremiumUser = u => u && (u.role === 'superadmin' ||
+  (u.premium?.active && (!u.premium.until || u.premium.until > new Date())));
+
+router.get('/soulmate/status', requireAuth, async (req, res) => {
+  const me = await User.findById(req.uid);
+  const sent = await SoulmateMatch.findOne({ from: req.uid }).lean();
+  const received = await SoulmateMatch.findOne({ to: req.uid }).lean();
+  const out = { premium: isPremiumUser(me), sent: !!sent,
+    received: !!received, accepted: false };
+  const match = sent?.status === 'accepted' ? sent
+    : received?.status === 'accepted' ? received : null;
+  if (match && out.premium) {
+    const otherId = String(match.from) === String(req.uid) ? match.to : match.from;
+    const other = await User.findById(otherId).select('displayName').lean();
+    out.accepted = true;
+    out.name = safeName(other);
+  }
+  res.json(out);
+});
+
+router.post('/soulmate/match', requireAuth, async (req, res) => {
+  const me = await User.findById(req.uid);
+  if (!isPremiumUser(me)) {
+    return res.status(403).json({ error: 'El match es una ventaja Premium 👑' });
+  }
+  if (await SoulmateMatch.exists({ from: req.uid })) {
+    return res.status(409).json({ error: 'Ya usaste tu único match.' });
+  }
+  const to = String(req.body?.to || '');
+  if (!to || to === String(req.uid)) {
+    return res.status(400).json({ error: 'Persona no válida.' });
+  }
+  await SoulmateMatch.create({ from: req.uid, to });
+  res.json({ ok: true });
+});
+
+router.post('/soulmate/accept', requireAuth, async (req, res) => {
+  const me = await User.findById(req.uid);
+  if (!isPremiumUser(me)) {
+    return res.status(403).json({ error: 'Aceptar el match es una ventaja Premium 👑' });
+  }
+  const match = await SoulmateMatch.findOne({ to: req.uid, status: 'pending' });
+  if (!match) return res.status(404).json({ error: 'No tienes un match pendiente.' });
+  match.status = 'accepted';
+  await match.save();
+  const other = await User.findById(match.from).select('displayName').lean();
+  res.json({ ok: true, name: safeName(other) });
+});
+
 // Configuración pública de apoyo al servicio (donaciones)
 router.get('/config', requireAuth, (req, res) => {
   res.json({

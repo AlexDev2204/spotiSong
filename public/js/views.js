@@ -159,6 +159,18 @@ function openModal(title, content) {
   return close;
 }
 
+function confirmModal(text, onConfirm) {
+  const body = el('div');
+  const actions = el('div', 'detail-actions');
+  const yes = el('button', 'btn detail-btn', 'Sí, continuar');
+  const no = el('button', 'btn ghost', 'Cancelar');
+  actions.append(yes, no);
+  body.append(el('p', '', text), actions);
+  const close = openModal('Confirmar', body);
+  no.onclick = close;
+  yes.onclick = async () => { close(); await onConfirm(); };
+}
+
 function playlistForm({ name = '', description = '', submitText = 'Guardar' }, onSubmit) {
   const form = el('form', 'playlist-form');
   const nameLabel = el('label', '', 'Nombre');
@@ -594,7 +606,7 @@ const Views = {
         const info = el('span', 'persona-card-info');
         info.append(el('b', '', 'Eres ' + data.archetype.name),
           el('span', 'muted', data.soulmate
-            ? 'Tu alma gemela musical: ' + data.soulmate.name + ' · ' + data.soulmate.score + '% compatible'
+            ? 'Tu alma gemela musical: ' + 'tu alma gemela' + ' · ' + data.soulmate.score + '% compatible'
             : 'Descubre tu personalidad musical y tu alma gemela'));
         card.append(info, el('span', 'persona-card-arrow', '›'));
         sections.prepend(card);
@@ -1154,20 +1166,57 @@ const Views = {
       const wrap = el('div', 'soulmate-match');
       const ring = el('div', 'soulmate-ring', soul.score + '%');
       const info = el('div');
-      info.append(el('h2', 'soulmate-name', soul.name),
+      info.append(el('h2', 'soulmate-name', 'Tu alma gemela musical'),
         el('p', 'muted', 'Compatibilidad musical' +
           (soul.theirGenre ? ' · su género: ' + soul.theirGenre : '')));
       if (soul.sharedArtists.length) {
         info.append(el('p', 'muted', 'Compartís: ' + soul.sharedArtists.join(', ')));
       }
+      const action = el('div');
+      info.append(action);
       wrap.append(ring, info);
       box.replaceChildren(wrap);
+      api('/music/soulmate/status').then(st => {
+        if (st.accepted) {
+          action.replaceChildren(el('p', '', '💘 Match aceptado: ' + st.name));
+        } else if (st.received && !st.premium) {
+          action.replaceChildren(el('p', 'muted',
+            '💌 Alguien te ha dado match. Hazte Premium 👑 para ver quién es y aceptarlo.'));
+        } else if (st.received) {
+          const btn = el('button', 'btn detail-btn', 'Aceptar match 💘');
+          btn.onclick = () => confirmModal(
+            'Al aceptar, tu nombre se mostrará a la otra persona y verás el suyo. ¿Aceptas?',
+            async () => {
+              const r = await api('/music/soulmate/accept', { method: 'POST' });
+              action.replaceChildren(el('p', '', '💘 Match aceptado: ' + r.name));
+            });
+          action.replaceChildren(
+            el('p', 'muted', '💌 Alguien te ha dado match.'), btn);
+        } else if (st.sent) {
+          action.replaceChildren(el('p', 'muted',
+            'Match enviado. Si la otra persona lo acepta, veréis vuestros nombres.'));
+        } else if (!st.premium) {
+          action.replaceChildren(el('p', 'muted',
+            'El match con tu alma gemela es una ventaja Premium 👑.'));
+        } else {
+          const btn = el('button', 'btn detail-btn', 'Dar match 💘 (solo una vez)');
+          btn.onclick = () => confirmModal(
+            'Solo puedes dar match una vez. Tu nombre se mostrará a la otra persona si acepta. ¿Continuar?',
+            async () => {
+              await api('/music/soulmate/match',
+                { method: 'POST', body: { to: soul.userId } });
+              action.replaceChildren(el('p', 'muted',
+                'Match enviado. Si la otra persona lo acepta, veréis vuestros nombres.'));
+            });
+          action.append(btn);
+        }
+      }).catch(() => {});
     }
 
     $q(root, '#persona-share').onclick = async () => {
       const text = 'Mi personalidad musical en spotiSong: ' + data.archetype.emoji + ' ' +
         data.archetype.name + (data.topGenre ? ' (género dominante: ' + data.topGenre + ')' : '') +
-        (soul ? '. Mi alma gemela musical: ' + soul.name + ' (' + soul.score + '% compatible)' : '');
+        (soul ? '. Mi alma gemela musical: ' + soul.score + '% compatible' : '');
       try {
         if (navigator.share) await navigator.share({ title: 'Mi personalidad musical', text });
         else { await navigator.clipboard.writeText(text); toast('Personalidad copiada'); }
