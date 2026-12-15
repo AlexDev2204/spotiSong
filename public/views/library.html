@@ -1,0 +1,23 @@
+<div class="library">
+  <header class="library-head">
+    <h1>Tu biblioteca</h1>
+    <span class="library-head-actions"><button class="btn ghost library-new" id="lib-smart" type="button">✨ Inteligente</button>
+    <button class="btn ghost library-new" id="lib-import" type="button">Importar</button>
+    <button class="btn library-new" id="new" type="button">+ Nueva lista</button></span>
+  </header>
+  <div class="library-tools">
+    <div class="chips" role="tablist" aria-label="Filtrar biblioteca">
+      <button class="chip on" type="button" data-lib-filter="all">Todo</button>
+      <button class="chip" type="button" data-lib-filter="playlists">Listas</button>
+      <button class="chip" type="button" data-lib-filter="favorites">Favoritos</button>
+    </div>
+    <input type="search" id="lib-q" placeholder="Buscar en tu biblioteca" aria-label="Buscar en tu biblioteca" autocomplete="off">
+    <select id="lib-sort" aria-label="Ordenar biblioteca">
+      <option value="recent">Recientes</option>
+      <option value="name">Nombre</option>
+      <option value="count">Más canciones</option>
+    </select>
+  </div>
+  <div class="grid" id="lists"></div>
+  <p class="muted hidden" id="lib-empty">No hay listas que coincidan. Crea una nueva para empezar.</p>
+</div>

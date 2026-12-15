@@ -1,0 +1,23 @@
+# Dependencias
+node_modules/
+
+# Secretos y entorno (NUNCA subir)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Registros y temporales
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+tmp/
+coverage/
+
+# Editores y sistema
+.vscode/
+.idea/
+*.swp

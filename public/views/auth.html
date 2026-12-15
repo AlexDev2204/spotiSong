@@ -1,0 +1,48 @@
+<section class="auth-wrap">
+  <div class="auth-card">
+    <img class="auth-logo" src="/image/logo.svg" alt="" width="56" height="56">
+    <h1 id="auth-title">Inicia sesión en spotiSong</h1>
+    <p class="muted auth-sub" id="auth-sub">Tu música, en privado.</p>
+
+    <form id="auth-form" autocomplete="on" novalidate>
+      <div class="field hidden" id="field-name">
+        <label for="auth-name">Nombre</label>
+        <input id="auth-name" name="name" type="text" placeholder="Cómo quieres que te llamemos" autocomplete="name" maxlength="40">
+        <p class="field-err" id="err-name"></p>
+      </div>
+
+      <div class="field">
+        <label for="auth-email" id="auth-email-label">Correo o usuario</label>
+        <input id="auth-email" name="email" type="text" inputmode="email" placeholder="Correo o usuario" autocomplete="username" required>
+        <p class="field-err" id="err-email"></p>
+      </div>
+
+      <div class="field">
+        <label for="auth-password">Contraseña</label>
+        <div class="password-row">
+          <input id="auth-password" name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password" required>
+          <button class="show-password" id="toggle-password" type="button" aria-label="Mostrar contraseña">Mostrar</button>
+        </div>
+        <div class="strength hidden" id="password-strength" aria-hidden="true"><i></i></div>
+        <p class="field-hint hidden" id="password-hint">Mínimo 8 caracteres. Mejor si mezclas letras, números y símbolos.</p>
+        <p class="field-err" id="err-password"></p>
+      </div>
+
+      <label class="remember" id="remember-row">
+        <input id="auth-remember" type="checkbox" checked>
+        <span>Mantener la sesión iniciada</span>
+      </label>
+
+      <p class="err" id="auth-err" role="alert"></p>
+      <button class="btn auth-btn" id="auth-btn" type="submit">Iniciar sesión</button>
+    </form>
+
+    <button class="link auth-forgot" id="auth-forgot" type="button">¿Has olvidado tu contraseña?</button>
+    <hr class="auth-sep">
+    <p class="auth-swap-row">
+      <span id="auth-swap-text">¿No tienes cuenta?</span>
+      <button class="link" id="auth-swap" type="button">Regístrate en spotiSong</button>
+    </p>
+  </div>
+  <p class="auth-foot">spotiSong es un proyecto personal y privado.</p>
+</section>

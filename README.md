@@ -1,0 +1,77 @@
+# 🎧 spotiSong
+
+**spotiSong** es una aplicación web de música en streaming, gratuita, creada para descubrir, escuchar y compartir tus canciones favoritas desde el móvil o el ordenador, con una experiencia cuidada y parecida a la de las grandes plataformas, pero con identidad propia.
+
+> Proyecto personal de **Alex Arteta Ibañez**, pensado para amigos y familiares. La música se busca y reproduce desde fuentes públicas como YouTube Music y Audius; spotiSong no aloja archivos de audio propios.
+
+## ✨ Qué puedes hacer
+
+- **Escuchar sin límites de catálogo**: buscador, tendencias, exploración por géneros, páginas de artista y de álbum con carátulas nítidas.
+- **Inicio hecho para ti**: escuchado hace poco, favoritos, mixes diarios, radio infinita y recomendaciones según tu gusto.
+- **Tu biblioteca**: listas propias, colaborativas e inteligentes, importar listas y “Me gusta”.
+- **Reproductor completo**: cola editable y relacionada por género, crossfade configurable, aleatorio, repetir, letras sincronizadas, ecualizador, temporizador de apagado y modo DJ.
+- **Tu personalidad musical**: descubre tu arquetipo, tu alma gemela musical, la actividad de tus amigos y duelos de canciones.
+- **Wrapped dinámico**: tu resumen en formato historia animada, con tus minutos, canciones y artistas más escuchados.
+- **Concursos**: vota por tus artistas favoritos en los concursos que lance el administrador.
+- **A tu manera**: 7 idiomas, colores y temas por usuario, privacidad, notificaciones y configuración completa de cuenta.
+- **Soporte dentro de la app**: asistente con preguntas frecuentes y chat con el administrador.
+
+## 💚 Gratis, con ventajas Premium por donar
+
+spotiSong es **gratis para todo el mundo**. No hay suscripción obligatoria ni muros de pago para escuchar música.
+
+Si te gusta el proyecto y quieres apoyarlo, puedes **donar voluntariamente** y, como agradecimiento, se te activa el perfil **Premium 👑** durante un tiempo. La donación ayuda a mantener los servidores y seguir mejorando la app.
+
+|  | Gratis | Premium 👑 |
+|---|---|---|
+| Escuchar música, buscar y crear listas | ✅ | ✅ |
+| Calidad de audio | Baja y normal | **Alta** |
+| Crossfade | Hasta 4 s | **Hasta 12 s** |
+| Descargas sin conexión | — | ✅ |
+| Listas inteligentes | 2 | **Ilimitadas** |
+| Importar canciones | 10 por vez | **30 por vez** |
+| Logo personalizado | — | ✅ |
+| Avisos de donación | Sí | **Sin avisos** |
+| Corona en tu perfil y soporte prioritario | — | ✅ |
+
+### Cómo donar
+
+Desde la propia app, en el botón de donar, puedes elegir:
+
+- 🌍 **General**: tarjeta con [Ko-fi](https://ko-fi.com/spotisong) o [PayPal](https://paypal.me/spotisong)
+- 🇪🇸 **España**: Bizum
+- 🇨🇴 **Colombia**: Nequi
+
+Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administrador activa tu Premium tras revisar la donación. ¡Gracias por apoyar spotiSong! 💚
+
+## 🛠️ Tecnología
+
+- **Backend**: Node.js 20 + Express 5 + Mongoose 9
+- **Base de datos**: MongoDB Atlas
+- **Frontend**: Vanilla JS (SPA/PWA), sin frameworks
+- **Fuentes de música**: YouTube Music (`youtubei.js` + `yt-dlp`) y Audius
+- **Letras**: LRCLIB
+- **Contenedores**: Docker / Podman
+
+## 🚀 Puesta en marcha
+
+```bash
+cp .env.example .env   # rellena tus valores reales; nunca subas el .env
+podman compose up -d --build
+```
+
+La app queda en `http://localhost:3000`. El primer administrador se define con `SUPERADMIN_EMAIL` en el `.env` y accede al panel desde su perfil.
+
+## 🔐 Seguridad
+
+- Contraseñas con scrypt y sal; tokens de sesión firmados.
+- Límites anti-spam en acceso y soporte.
+- Panel de administración solo para el superadministrador, también en el servidor.
+- Los secretos viven solo en el `.env`, fuera del repositorio (ver `.gitignore`).
+
+## 👤 Autor
+
+Creado por **Alex Arteta Ibañez**.
+
+- LinkedIn: [Alex Arteta Ibañez](https://www.linkedin.com/in/alex-arteta-iba%C3%B1ez/) 
+- Apoya el proyecto: [ko-fi.com/spotisong](https://ko-fi.com/spotisong)

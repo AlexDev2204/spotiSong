@@ -1,0 +1,46 @@
+<section class="full">
+  <button class="link" id="fp-back" type="button" aria-label="Cerrar reproductor">⌄ Cerrar</button>
+  <img class="art" id="fp-cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" referrerpolicy="no-referrer">
+  <div class="fp-title-row">
+    <div>
+      <h1 id="fp-title"></h1>
+      <p class="muted" id="fp-artist"></p>
+    </div>
+    <button id="fp-like" class="fp-like" type="button" aria-label="Añadir a Me gusta">♡</button>
+  </div>
+  <input class="seek" id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Posición de reproducción">
+  <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+  <div class="ctrl">
+    <button id="fp-shuffle" class="mode-btn" type="button" aria-label="Aleatorio" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 9.2L5.4 4H2v2h2.6l4.7 4.7 1.3-1.5zm7.2-1.7L16.4 6l1.4-1.4L21.2 8l-3.4 3.4-1.4-1.4 1.4-1.4h-2.2a4.5 4.5 0 0 0-3.2 1.3l-1.3 1.3-1.5-1.5 1.4-1.3A6.5 6.5 0 0 1 15.6 6h2.2zM9.3 13.3l-1.3-1.5L4.6 15H2v2h3.4l5.2-5.2-1.3 1.5zm8.5 3.2l-1.4-1.4 1.4-1.4h-2.2a4.5 4.5 0 0 0-3.2 1.3l-1.4 1.4 1.5 1.5 1.3-1.3A6.5 6.5 0 0 1 15.6 15h2.2l-1.4 1.4 1.4 1.4L21.2 14l-3.4 3.4z" transform="scale(.92) translate(1 1)"/></svg>
+    </button>
+    <button id="fp-prev" type="button" aria-label="Anterior">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+    </button>
+    <button class="big" id="fp-play" type="button" aria-label="Reproducir o pausar">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button id="fp-next" type="button" aria-label="Siguiente">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+    </button>
+    <button id="fp-repeat" class="mode-btn" type="button" aria-label="Repetir desactivado" data-mode="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+    </button>
+  </div>
+  <div class="fp-tools">
+    <button class="btn ghost detail-btn" id="fp-lyrics-btn" type="button">🎤 Letras</button>
+    <button class="btn ghost detail-btn" id="fp-eq-btn" type="button">🎚️ Ecualizador</button>
+    <button class="btn ghost detail-btn" id="fp-dj-btn" type="button">🎙️ Modo DJ</button>
+    <button class="btn ghost detail-btn" id="fp-sleep-btn" type="button">🌙 Temporizador</button>
+  </div>
+  <section id="lyrics-box" class="lyrics-box hidden" aria-label="Letras"></section>
+  <section id="eq-box" class="eq-box hidden" aria-label="Ecualizador">
+    <div class="chips" id="eq-presets"></div>
+    <div id="eq-sliders" class="eq-sliders"></div>
+  </section>
+  <section class="queue-box">
+    <div class="section-head"><h2>Cola de reproducción</h2></div>
+    <p class="muted queue-hint">Toca una canción para saltar a ella. Usa ↑ ↓ para reordenar y ✕ para quitarla.</p>
+    <div id="queue"></div>
+  </section>
+</section>

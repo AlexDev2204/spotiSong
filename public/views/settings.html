@@ -1,0 +1,169 @@
+<section class="settings-page">
+  <h1>Configuración</h1>
+  <p class="muted" id="settings-premium"></p>
+
+  <article class="settings-card">
+    <h2>Cuenta</h2>
+    <form id="profile-form" class="settings-form">
+      <label>Nombre visible
+        <input id="set-name" maxlength="40" autocomplete="name">
+      </label>
+      <label>Correo electrónico
+        <input id="set-email" type="email" autocomplete="email">
+      </label>
+      <label>Contraseña actual <span class="muted">(solo para cambiar el correo)</span>
+        <input id="set-email-pass" type="password" autocomplete="current-password">
+      </label>
+      <button class="btn detail-btn" type="submit">Guardar perfil</button>
+    </form>
+  </article>
+
+  <article class="settings-card">
+    <h2>Contraseña</h2>
+    <form id="password-form" class="settings-form">
+      <label>Contraseña actual
+        <input id="set-pass-current" type="password" required autocomplete="current-password">
+      </label>
+      <label>Nueva contraseña
+        <input id="set-pass-new" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <label>Repite la nueva contraseña
+        <input id="set-pass-repeat" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <button class="btn detail-btn" type="submit">Actualizar contraseña</button>
+      <p class="muted">¿La olvidaste? Pide ayuda desde el globo de soporte y el superadministrador te dará una temporal.</p>
+    </form>
+  </article>
+
+  <article class="settings-card">
+    <h2>Reproducción</h2>
+    <label class="setting-row"><span><b>Reproducción automática</b><small>Seguir con música parecida al terminar la cola</small></span>
+      <input id="set-autoplay" type="checkbox" class="switch"></label>
+    <label class="setting-row"><span><b>Crossfade</b><small id="set-crossfade-label">Fundido entre canciones</small></span>
+      <input id="set-crossfade" type="range" min="0" max="12" step="1"></label>
+    <label class="setting-row"><span><b>Calidad de audio</b><small>Alta es ventaja Premium 👑</small></span>
+      <select id="set-quality">
+        <option value="low">Baja · ahorra datos</option>
+        <option value="normal">Normal</option>
+        <option value="high">Alta 👑</option>
+      </select></label>
+    <label class="setting-row"><span><b>Contenido explícito</b><small>Permitir canciones explícitas</small></span>
+      <input id="set-explicit" type="checkbox" class="switch"></label>
+  </article>
+
+  <article class="settings-card">
+    <h2>Descargas y modo sin conexión</h2>
+    <label class="setting-row"><span><b>Calidad de descarga</b><small>Para escuchar sin internet 👑</small></span>
+      <select id="set-download-quality">
+        <option value="normal">Normal</option>
+        <option value="high">Alta</option>
+      </select></label>
+    <p class="muted" id="downloads-info">Calculando descargas…</p>
+    <button id="downloads-clear" class="btn ghost detail-btn" type="button">Eliminar todas las descargas</button>
+  </article>
+
+  <article class="settings-card">
+    <h2>Privacidad y actividad</h2>
+    <label class="setting-row"><span><b>Mostrar mi actividad</b><small>Tus amigos verán qué estás escuchando</small></span>
+      <input id="set-activity" type="checkbox" class="switch"></label>
+    <label class="setting-row"><span><b>Sesión privada</b><small>Oculta tu actividad temporalmente</small></span>
+      <input id="set-private" type="checkbox" class="switch"></label>
+  </article>
+
+  <article class="settings-card">
+    <h2>Notificaciones</h2>
+    <label class="setting-row"><span><b>Concursos</b><small>Avisos de nuevos concursos</small></span>
+      <input id="set-notify-contests" type="checkbox" class="switch"></label>
+    <label class="setting-row"><span><b>Soporte y Premium</b><small>Respuestas y activación Premium</small></span>
+      <input id="set-notify-support" type="checkbox" class="switch"></label>
+    <label class="setting-row"><span><b>Apoyo al servicio</b><small>Recordatorios de donación</small></span>
+      <input id="set-notify-donations" type="checkbox" class="switch"></label>
+  </article>
+
+  <article class="settings-card">
+    <h2>Idioma</h2>
+    <label class="setting-row"><span><b>Idioma de la app</b></span>
+      <select id="set-language">
+        <option value="es">Español</option>
+        <option value="en">English</option>
+        <option value="pt">Português</option>
+        <option value="fr">Français</option>
+        <option value="de">Deutsch</option>
+        <option value="it">Italiano</option>
+        <option value="nl">Nederlands</option>
+      </select></label>
+  </article>
+
+  <article class="settings-card">
+    <h2>Apariencia</h2>
+    <div class="setting-row"><span><b>Color principal</b><small>Elige el color de botones y acentos</small></span>
+      <span class="color-swatches" id="color-swatches"></span></div>
+    <label class="setting-row"><span><b>Tema</b><small>Fondo de la aplicación</small></span>
+      <select id="set-theme-mode">
+        <option value="dark">Oscuro</option>
+        <option value="midnight">Medianoche</option>
+        <option value="warm">Cálido</option>
+        <option value="light">Claro</option>
+      </select></label>
+    <div class="setting-row"><span><b>Logo personalizado 👑</b><small>Solo Premium: tu logo en la app y la pestaña</small></span>
+      <span class="admin-actions">
+        <label class="btn ghost detail-btn logo-upload">Subir logo
+          <input id="set-logo" type="file" accept="image/*" hidden>
+        </label>
+        <button id="set-logo-clear" class="btn ghost detail-btn" type="button">Restablecer</button>
+      </span></div>
+  </article>
+
+  <article class="settings-card premium-card">
+    <h2>👑 spotiSong Premium</h2>
+    <p class="muted" id="premium-status"></p>
+    <button id="premium-open" class="btn detail-btn" type="button">Ver ventajas Premium</button>
+  </article>
+
+  <article class="settings-card danger-card">
+    <h2>Zona de peligro</h2>
+    <p class="muted">Cerrar sesión en este dispositivo o eliminar tu cuenta y tus listas para siempre.</p>
+    <div class="admin-actions">
+      <button id="settings-logout" class="btn ghost detail-btn" type="button">Cerrar sesión</button>
+      <button id="settings-delete" class="btn danger detail-btn" type="button">Eliminar mi cuenta</button>
+    </div>
+  </article>
+</section>
+
+<div id="premium-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Ventajas Premium">
+  <article class="modal-card premium-modal">
+    <button id="premium-close" class="modal-close" type="button" aria-label="Cerrar">✕</button>
+    <h2>👑 spotiSong Premium</h2>
+    <p class="muted">Apoya el servicio con una donación y desbloquea todo. El superadministrador activa tu Premium al confirmarla, normalmente en menos de 24 horas.</p>
+    <div class="premium-compare">
+      <section>
+        <h3>Gratis</h3>
+        <ul>
+          <li>Calidad de audio baja y normal</li>
+          <li>Crossfade hasta 4 segundos</li>
+          <li>2 listas inteligentes</li>
+          <li>Importar hasta 10 canciones</li>
+          <li>Colores y temas de la app</li>
+          <li>Sin descargas sin conexión</li>
+          <li>Logo estándar</li>
+          <li>Avisos de apoyo al servicio</li>
+        </ul>
+      </section>
+      <section class="premium-col">
+        <h3>Premium 👑</h3>
+        <ul>
+          <li>Calidad de audio alta</li>
+          <li>Crossfade hasta 12 segundos</li>
+          <li>Listas inteligentes ilimitadas</li>
+          <li>Importar hasta 30 canciones</li>
+          <li>Descargas y modo sin conexión</li>
+          <li>Logo personalizado</li>
+          <li>Sin avisos de donación</li>
+          <li>Corona 👑 en tu perfil y chats</li>
+          <li>Soporte prioritario</li>
+        </ul>
+      </section>
+    </div>
+    <button id="premium-donate" class="btn detail-btn" type="button">Donar y activar Premium 👑</button>
+  </article>
+</div>

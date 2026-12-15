@@ -1,0 +1,2216 @@
+const $q = (r, s) => r.querySelector(s);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+const ICON_PLAY = '<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+const ICON_PAUSE = '<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
+
+/**
+ * Genera una lista de pistas.
+ */
+function trackList(tracks, { onRemove } = {}) {
+  const ul = el('ul', 'tracks');
+
+  tracks.forEach((t, i) => {
+    const li = el('li', 'row' + (State.current?.id === t.id ? ' on' : ''));
+    li.tabIndex = 0;
+
+    const img = el('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    setCover(img, t.cover, 112);
+
+    const meta = el('div', 'meta');
+    meta.append(el('span', 't', t.title), el('span', 'a', t.artist));
+
+    const liked0 = State.favs.has(t.id);
+    const like = el('button', liked0 ? 'liked' : '', liked0 ? '♥' : '♡');
+    like.setAttribute('aria-label', 'Me gusta');
+    like.onclick = async e => {
+      e.stopPropagation();
+      try {
+        const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: t });
+        liked ? State.favs.add(t.id) : State.favs.delete(t.id);
+        like.textContent = liked ? '♥' : '♡';
+        like.classList.toggle('liked', liked);
+      } catch { /* sin conexión: no cambia nada */ }
+    };
+
+    const duration = el('span', 'row-duration', fmtDuration(t.duration));
+    const menu = el('button', 'row-menu', '⋯');
+    menu.type = 'button';
+    menu.setAttribute('aria-label', 'Opciones de ' + t.title);
+    menu.onclick = e => {
+      e.stopPropagation();
+      trackMenu(t, onRemove ? { onRemove: () => onRemove(t, li) } : {});
+    };
+    li.append(img, meta, duration, like, menu);
+
+    const play = () => {
+      api('/music/interaction', { method: 'POST', body: { trackId: t.id } }).catch(() => { });
+      Player.play(tracks, i);
+    };
+
+    li.onclick = play;
+    li.onkeydown = e => { if (e.key === 'Enter') play(); };
+    ul.append(li);
+  });
+
+  return ul;
+}
+
+const uniqueTracks = tracks => {
+  const seen = new Set();
+  return (tracks || []).filter(t => t && t.id && !seen.has(t.id) && seen.add(t.id));
+};
+
+function playTrack(tracks, i) {
+  api('/music/interaction', { method: 'POST', body: { trackId: tracks[i].id } }).catch(() => {});
+  Player.play(tracks, i);
+}
+
+/** Tarjeta de pista estilo estantería: carátula, botón de reproducción al pasar/enfocar. */
+function trackCard(tracks, i) {
+  const t = tracks[i];
+  const card = el('article', 'track-card');
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', 'Reproducir ' + t.title + ' de ' + t.artist);
+
+  const coverWrap = el('div', 'track-cover');
+  const img = el('img');
+  img.loading = 'lazy';
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  setCover(img, t.cover, 360);
+  img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+  const play = el('button', 'card-play');
+  play.type = 'button';
+  play.setAttribute('aria-label', 'Reproducir ' + t.title);
+  play.innerHTML = ICON_PLAY;
+  play.onclick = e => { e.stopPropagation(); playTrack(tracks, i); };
+  const menu = el('button', 'card-menu', '⋯');
+  menu.type = 'button';
+  menu.setAttribute('aria-label', 'Opciones de ' + t.title);
+  menu.onclick = e => { e.stopPropagation(); trackMenu(t); };
+  coverWrap.append(img, play, menu);
+
+  card.append(coverWrap, el('b', 'card-title', t.title), el('span', 'card-artist', t.artist));
+  card.onclick = () => playTrack(tracks, i);
+  card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playTrack(tracks, i); } };
+  return card;
+}
+
+function shelf(title, tracks, subtitle) {
+  const list = uniqueTracks(tracks).slice(0, 20);
+  if (!list.length) return null;
+  const section = el('section', 'home-section shelf');
+  section.dataset.kind = 'music';
+  const head = el('div', 'section-head');
+  const titles = el('div');
+  titles.append(el('h2', '', title));
+  if (subtitle) titles.append(el('p', 'muted shelf-sub', subtitle));
+  head.append(titles);
+  const row = el('div', 'cards-row');
+  list.forEach((t, i) => row.append(trackCard(list, i)));
+  section.append(head, row);
+  return section;
+}
+
+function skeletonShelf() {
+  const section = el('section', 'home-section shelf');
+  section.dataset.kind = 'music';
+  const row = el('div', 'cards-row');
+  for (let i = 0; i < 6; i++) row.append(el('div', 'skeleton card-skeleton'));
+  section.append(el('div', 'skeleton title-skeleton'), row);
+  return section;
+}
+
+const fmtDuration = s => s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '';
+
+function openModal(title, content) {
+  const overlay = el('div', 'modal-overlay');
+  const box = el('div', 'modal');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', title);
+  const head = el('div', 'modal-head');
+  head.append(el('h2', '', title));
+  const closeBtn = el('button', 'modal-close', '✕');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', 'Cerrar');
+  head.append(closeBtn);
+  box.append(head, content);
+  overlay.append(box);
+  document.body.append(overlay);
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  closeBtn.onclick = close;
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+  document.addEventListener('keydown', onKey);
+  box.querySelector('input, textarea, button:not(.modal-close)')?.focus();
+  return close;
+}
+
+function playlistForm({ name = '', description = '', submitText = 'Guardar' }, onSubmit) {
+  const form = el('form', 'playlist-form');
+  const nameLabel = el('label', '', 'Nombre');
+  const nameInput = el('input');
+  nameInput.type = 'text';
+  nameInput.maxLength = 60;
+  nameInput.required = true;
+  nameInput.value = name;
+  nameInput.placeholder = 'Mi lista';
+  const descLabel = el('label', '', 'Descripción (opcional)');
+  const descInput = el('textarea');
+  descInput.maxLength = 300;
+  descInput.rows = 3;
+  descInput.value = description;
+  descInput.placeholder = 'Para entrenar, para el coche…';
+  const err = el('p', 'err');
+  const submit = el('button', 'btn', submitText);
+  submit.type = 'submit';
+  form.append(nameLabel, nameInput, descLabel, descInput, err, submit);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    submit.disabled = true;
+    try {
+      await onSubmit({ name: nameInput.value.trim(), description: descInput.value.trim() });
+    } catch (x) {
+      err.textContent = x.message;
+      submit.disabled = false;
+    }
+  };
+  return form;
+}
+
+async function createPlaylistFlow(onCreated) {
+  let close;
+  const form = playlistForm({ submitText: 'Crear lista' }, async data => {
+    const created = await api('/library/playlists', { method: 'POST', body: data });
+    close();
+    toast('Lista «' + created.name + '» creada');
+    if (onCreated) onCreated(created);
+    return created;
+  });
+  close = openModal('Nueva lista', form);
+}
+
+async function addToPlaylistFlow(track) {
+  const wrap = el('div', 'picker');
+  wrap.append(el('p', 'muted', 'Añadir «' + track.title + '» a…'));
+  const list = el('div', 'picker-list');
+  wrap.append(list);
+  const close = openModal('Añadir a lista', wrap);
+  try {
+    const playlists = await api('/library/playlists');
+    playlists.forEach(p => {
+      const btn = el('button', 'picker-item');
+      btn.type = 'button';
+      btn.append(el('span', '', p.isFavorites ? '♥ ' + p.name : p.name),
+        el('span', 'muted', p.count + ' canciones'));
+      btn.onclick = async () => {
+        try {
+          if (p.isFavorites) {
+            if (!State.favs.has(track.id)) {
+              await api('/library/favorites/toggle', { method: 'POST', body: track });
+              State.favs.add(track.id);
+            }
+          } else {
+            await api('/library/playlists/' + p.id + '/tracks', { method: 'POST', body: track });
+          }
+          close();
+          toast('Añadida a «' + p.name + '»');
+        } catch (x) { toast(x.message); }
+      };
+      list.append(btn);
+    });
+    const create = el('button', 'picker-item picker-create', '+ Nueva lista');
+    create.type = 'button';
+    create.onclick = () => {
+      close();
+      createPlaylistFlow(async created => {
+        await api('/library/playlists/' + created.id + '/tracks', { method: 'POST', body: track }).catch(() => {});
+        toast('Añadida a «' + created.name + '»');
+      });
+    };
+    list.append(create);
+  } catch (x) {
+    list.replaceChildren(el('p', 'err', x.message));
+  }
+}
+
+function trackMenu(track, { onRemove } = {}) {
+  const wrap = el('div', 'picker');
+  wrap.append(el('p', 'muted menu-track', track.title + ' · ' + track.artist));
+  const close = openModal('Opciones', wrap);
+  const item = (label, action) => {
+    const btn = el('button', 'picker-item', label);
+    btn.type = 'button';
+    btn.onclick = async () => { close(); await action(); };
+    wrap.append(btn);
+  };
+  item('Añadir a lista', () => addToPlaylistFlow(track));
+  item('Reproducir a continuación', () => Player.playNext(track));
+  item('Añadir a la cola', () => Player.addToQueue(track));
+  item(State.favs.has(track.id) ? 'Quitar de Me gusta' : 'Añadir a Me gusta', async () => {
+    try {
+      const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: track });
+      liked ? State.favs.add(track.id) : State.favs.delete(track.id);
+      toast(liked ? 'Añadida a Me gusta' : 'Eliminada de Me gusta');
+    } catch { toast('No se pudo actualizar Me gusta'); }
+  });
+  item('Ir al artista', () => {
+    location.hash = '#/artist/' + encodeURIComponent(track.artist);
+  });
+  if (track.album) item('Ir al álbum', () => {
+    location.hash = '#/album/' + encodeURIComponent(track.album) + '/' + encodeURIComponent(track.artist);
+  });
+  if (onRemove) item('Quitar de esta lista', onRemove);
+}
+
+const Views = {
+  async reset(root, [token] = []) {
+    $q(root, '#reset-form').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api('/auth/reset', { method: 'POST', body: {
+          token, password: $q(root, '#reset-password').value } });
+        toast('Contraseña actualizada. Inicia sesión.');
+        location.hash = '#/auth';
+      } catch (x) { $q(root, '#reset-err').textContent = x.message; }
+    };
+  },
+
+  async auth(root) {
+    let mode = 'login';
+    const form = $q(root, '#auth-form');
+    const err = $q(root, '#auth-err');
+    const swap = $q(root, '#auth-swap');
+    const btn = $q(root, '#auth-btn');
+    const title = $q(root, '#auth-title');
+    const sub = $q(root, '#auth-sub');
+    const nameField = $q(root, '#field-name');
+    const nameInput = $q(root, '#auth-name');
+    const emailInput = $q(root, '#auth-email');
+    const passwordInput = $q(root, '#auth-password');
+    const strength = $q(root, '#password-strength');
+    const hint = $q(root, '#password-hint');
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+    const setFieldError = (input, id, message) => {
+      $q(root, id).textContent = message || '';
+      input.classList.toggle('invalid', !!message);
+      return !message;
+    };
+    const validate = () => {
+      let ok = true;
+      if (mode === 'register') {
+        ok = setFieldError(nameInput, '#err-name',
+          nameInput.value.trim().length >= 2 ? '' : 'Escribe tu nombre.') && ok;
+      }
+      ok = setFieldError(emailInput, '#err-email',
+        mode === 'register'
+          ? (EMAIL_RE.test(emailInput.value.trim()) ? '' : 'Escribe un correo electrónico válido.')
+          : (emailInput.value.trim().length >= 3 ? '' : 'Escribe tu correo o usuario.')) && ok;
+      ok = setFieldError(passwordInput, '#err-password',
+        passwordInput.value.length >= (mode === 'register' ? 8 : 1)
+          ? '' : mode === 'register' ? 'Mínimo 8 caracteres.' : 'Escribe tu contraseña.') && ok;
+      return ok;
+    };
+    [nameInput, emailInput, passwordInput].forEach(input =>
+      input.addEventListener('blur', validate));
+
+    passwordInput.addEventListener('input', () => {
+      if (mode !== 'register') return;
+      const v = passwordInput.value;
+      const score = [v.length >= 8, v.length >= 12, /[a-z]/.test(v) && /[A-Z]/.test(v),
+        /\d/.test(v), /[^A-Za-z0-9]/.test(v)].filter(Boolean).length;
+      const bar = strength.querySelector('i');
+      bar.style.width = (score * 20) + '%';
+      bar.style.background = score <= 2 ? '#f15e6c' : score === 3 ? '#f5c518' : '#1ed760';
+    });
+
+    $q(root, '#toggle-password').onclick = e => {
+      const show = passwordInput.type === 'password';
+      passwordInput.type = show ? 'text' : 'password';
+      e.currentTarget.textContent = show ? 'Ocultar' : 'Mostrar';
+      e.currentTarget.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      passwordInput.focus();
+    };
+
+    const paint = () => {
+      const register = mode === 'register';
+      title.textContent = register ? 'Regístrate y empieza a escuchar' : 'Inicia sesión en spotiSong';
+      sub.textContent = register ? 'Crea tu cuenta privada en menos de un minuto.' : 'Tu música, en privado.';
+      nameField.classList.toggle('hidden', !register);
+      strength.classList.toggle('hidden', !register);
+      hint.classList.toggle('hidden', !register);
+      $q(root, '#auth-forgot').classList.toggle('hidden', register);
+      passwordInput.autocomplete = register ? 'new-password' : 'current-password';
+      emailInput.type = register ? 'email' : 'text';
+      emailInput.autocomplete = register ? 'email' : 'username';
+      emailInput.placeholder = register ? 'tu@correo.com' : 'Correo o usuario';
+      $q(root, '#auth-email-label').textContent = register ? 'Correo electrónico' : 'Correo o usuario';
+      btn.disabled = false;
+      btn.textContent = register ? 'Crear cuenta' : 'Iniciar sesión';
+      $q(root, '#auth-swap-text').textContent = register ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?';
+      swap.textContent = register ? 'Inicia sesión' : 'Regístrate en spotiSong';
+      err.textContent = '';
+      [nameInput, emailInput, passwordInput].forEach(i => i.classList.remove('invalid'));
+      root.querySelectorAll('.field-err').forEach(e => { e.textContent = ''; });
+    };
+
+    swap.onclick = () => { mode = mode === 'login' ? 'register' : 'login'; paint(); };
+
+    $q(root, '#auth-forgot').onclick = async () => {
+      err.textContent = '';
+      if (!EMAIL_RE.test(emailInput.value.trim())) {
+        setFieldError(emailInput, '#err-email', 'Escribe tu correo y pulsa de nuevo.');
+        emailInput.focus();
+        return;
+      }
+      try {
+        const r = await api('/auth/forgot', { method: 'POST', body: { email: emailInput.value.trim() } });
+        toast(r.message || 'Revisa tu correo');
+      } catch (x) { err.textContent = x.message; }
+    };
+
+    form.onsubmit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      if (!validate()) return;
+      btn.disabled = true;
+      btn.textContent = mode === 'login' ? 'Entrando…' : 'Creando tu cuenta…';
+      try {
+        const body = { email: emailInput.value.trim(), password: passwordInput.value };
+        if (mode === 'register') body.name = nameInput.value.trim();
+        const d = await api('/auth/' + mode, { method: 'POST', body });
+        State.setSession(d.token, d.user, $q(root, '#auth-remember').checked);
+        const f = await api('/library/favorites').catch(() => ({ ids: [] }));
+        State.favs = new Set(f.ids);
+        toast(mode === 'register' ? 'Cuenta creada. Bienvenido a spotiSong.' : 'Hola de nuevo, ' + State.displayName + '.');
+        Notifications.refresh(); // anuncios al iniciar sesión
+        location.hash = '#/home';
+      } catch (x) {
+        paint();
+        err.textContent = x.message;
+      }
+    };
+    paint();
+    emailInput.focus();
+  },
+
+  async home(root) {
+    const hour = new Date().getHours();
+    const greeting = hour < 7 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : hour < 21 ? 'Buenas tardes' : 'Buenas noches';
+    $q(root, '#hi').textContent = greeting + (State.displayName ? ', ' + State.displayName : '');
+
+    const sections = $q(root, '#home-sections');
+    sections.replaceChildren(skeletonShelf(), skeletonShelf());
+
+    // Filtros Todo / Música / Listas
+    root.querySelectorAll('[data-filter]').forEach(chip => {
+      chip.onclick = () => {
+        root.querySelectorAll('[data-filter]').forEach(c => {
+          c.classList.toggle('on', c === chip);
+          c.setAttribute('aria-selected', String(c === chip));
+        });
+        const filter = chip.dataset.filter;
+        root.querySelectorAll('[data-kind]').forEach(section => {
+          section.classList.toggle('hidden', filter !== 'all' && section.dataset.kind !== filter);
+        });
+      };
+    });
+
+    const [playlists, hist, feed, trending] = await Promise.all([
+      api('/library/playlists').catch(() => []),
+      api('/library/history').catch(() => []),
+      api('/music/feed').catch(() => []),
+      api('/music/trending').catch(() => [])
+    ]);
+
+    // Accesos rápidos: Me gusta + tus listas recientes
+    const quick = $q(root, '#quick');
+    quick.replaceChildren();
+    playlists.slice(0, 8).forEach(p => {
+      const a = el('a', 'quick-tile' + (p.isFavorites ? ' quick-favs' : ''));
+      a.href = '#/detail/playlist/' + p.id;
+      if (p.isFavorites) {
+        a.append(el('span', 'quick-heart', '♥'));
+      } else {
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        setCover(img, p.cover, 160);
+        img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+        a.append(img);
+      }
+      a.append(el('span', 'quick-name', p.name));
+      quick.append(a);
+    });
+    if (!playlists.length) {
+      const a = el('a', 'quick-tile', 'Explora y crea tu primera lista');
+      a.href = '#/search';
+      quick.append(a);
+    }
+
+    // Favoritos para la sección "Vuelve a tus favoritos"
+    let favTracks = [];
+    const favList = playlists.find(p => p.isFavorites);
+    if (favList && favList.count) {
+      const detail = await api('/library/playlists/' + favList.id).catch(() => null);
+      favTracks = detail?.tracks || [];
+    }
+
+    const history = uniqueTracks(hist);
+    const historyIds = new Set(history.map(t => t.id));
+    const forYou = uniqueTracks(feed).filter(t => !historyIds.has(t.id));
+
+    const blocks = [
+      shelf('Escuchado hace poco', history),
+      shelf('Hecho para ti', forYou.length ? forYou : feed, 'Según lo que escuchas y te gusta'),
+      shelf('Tendencias ahora', trending),
+      shelf('Vuelve a tus favoritos', favTracks)
+    ].filter(Boolean);
+
+    if (blocks.length) {
+      sections.replaceChildren(...blocks);
+      api('/music/contests/active').then(contest => {
+        if (!contest || !sections.isConnected) return;
+        const card = el('a', 'persona-card contest-card-home');
+        card.href = '#/contest/' + contest.id;
+        card.append(el('span', 'persona-card-emoji', '🏆'));
+        const info = el('span', 'persona-card-info');
+        info.append(el('b', '', contest.title),
+          el('span', 'muted', contest.myVote
+            ? 'Ya votaste por ' + contest.myVote + ' · ' + contest.totalVotes + ' votos'
+            : 'Vota por tu artista favorito · ' + contest.totalVotes + ' votos'));
+        card.append(info, el('span', 'persona-card-arrow', '›'));
+        sections.prepend(card);
+      }).catch(() => {});
+      api('/music/friends').then(activity => {
+        if (!activity?.length || !sections.isConnected) return;
+        const box = el('section', 'home-section');
+        const head = el('div', 'section-head');
+        head.append(el('h2', '', 'Tus amigos están escuchando'));
+        const list = el('div', 'persona-list friends-list');
+        list.replaceChildren(...activity.slice(0, 5).map(a => {
+          const row = el('button', 'persona-row friend-row');
+          row.type = 'button';
+          const img = el('img');
+          img.alt = ''; img.loading = 'lazy';
+          setCover(img, a.track.cover, 112);
+          row.append(img,
+            el('span', 'persona-item', a.name + (a.premium ? ' 👑' : '')),
+            el('span', 'muted friend-track', a.track.title + ' · ' + a.track.artist));
+          row.onclick = () => playTrack([a.track], 0);
+          return row;
+        }));
+        box.append(head, list);
+        sections.append(box);
+      }).catch(() => {});
+      // Mixes diarios y radio (fase 10)
+      api('/music/mixes').then(mixes => {
+        if (!mixes?.length || !sections.isConnected) return;
+        const box = el('section', 'home-section');
+        const head = el('div', 'section-head');
+        head.append(el('h2', '', 'Tus mixes diarios ✨'));
+        const row = el('div', 'cards-row');
+        row.replaceChildren(...mixes.map(mix => {
+          const card = el('button', 'track-card mix-card');
+          card.type = 'button';
+          const img = el('img'); img.alt = ''; img.loading = 'lazy';
+          setCover(img, mix.cover, 320);
+          card.append(img, el('b', '', mix.name),
+            el('span', 'muted', mix.tracks.length + ' canciones · se renueva cada día'));
+          card.onclick = () => playTrack(mix.tracks, 0);
+          return card;
+        }));
+        const radio = el('button', 'track-card mix-card radio-card');
+        radio.type = 'button';
+        radio.append(el('span', 'persona-card-emoji', '📻'),
+          el('b', '', 'Radio infinita'),
+          el('span', 'muted', 'Basada en tu último artista'));
+        radio.onclick = async () => {
+          const seed = history[0]?.artist || feed[0]?.artist || '';
+          const out = await api('/music/radio?artist=' + encodeURIComponent(seed));
+          if (out.tracks?.length) { playTrack(out.tracks, 0); toast('📻 ' + out.name); }
+        };
+        row.append(radio);
+        box.append(head, row);
+        sections.append(box);
+      }).catch(() => {});
+      // Duelo musical: elige tu favorita, la ganadora se queda
+      const duelPool = uniqueTracks([...history, ...feed, ...trending]);
+      if (duelPool.length >= 2) {
+        let champion = duelPool[Math.floor(Math.random() * duelPool.length)];
+        let streak = 0;
+        const duel = el('section', 'home-section duel-card');
+        const paintDuel = () => {
+          let rival = duelPool[Math.floor(Math.random() * duelPool.length)];
+          if (rival.id === champion.id) {
+            rival = duelPool.find(t => t.id !== champion.id) || rival;
+          }
+          duel.replaceChildren();
+          const head = el('div', 'section-head');
+          head.append(el('h2', '', '⚔️ Duelo musical' +
+            (streak ? ' · racha de ' + streak : '')));
+          const grid = el('div', 'duel-grid');
+          [champion, rival].forEach(track => {
+            const card = el('button', 'contest-card duel-option');
+            card.type = 'button';
+            const img = el('img');
+            img.alt = ''; img.loading = 'lazy';
+            setCover(img, track.cover, 320);
+            card.append(img, el('b', '', track.title),
+              el('span', 'muted', track.artist));
+            card.onclick = () => {
+              if (track.id === champion.id) streak++;
+              else { champion = track; streak = 1; }
+              playTrack([track], 0);
+              paintDuel();
+            };
+            grid.append(card);
+          });
+          duel.append(head, el('p', 'muted', 'Toca tu favorita: suena y sigue en el duelo.'), grid);
+        };
+        paintDuel();
+        sections.append(duel);
+      }
+      api('/music/personality').then(data => {
+        if (!data?.ready || !sections.isConnected) return;
+        const card = el('a', 'persona-card');
+        card.href = '#/personality';
+        card.append(el('span', 'persona-card-emoji', data.archetype.emoji));
+        const info = el('span', 'persona-card-info');
+        info.append(el('b', '', 'Eres ' + data.archetype.name),
+          el('span', 'muted', data.soulmate
+            ? 'Tu alma gemela musical: ' + data.soulmate.name + ' · ' + data.soulmate.score + '% compatible'
+            : 'Descubre tu personalidad musical y tu alma gemela'));
+        card.append(info, el('span', 'persona-card-arrow', '›'));
+        sections.prepend(card);
+      }).catch(() => {});
+    } else {
+      const empty = el('section', 'home-section empty-state');
+      empty.dataset.kind = 'music';
+      empty.append(
+        el('h2', '', 'Tu música empieza aquí'),
+        el('p', 'muted', 'Busca una canción o explora por géneros para llenar tu inicio.')
+      );
+      const cta = el('a', 'btn empty-cta', 'Explorar música');
+      cta.href = '#/search';
+      empty.append(cta);
+      sections.replaceChildren(empty);
+    }
+  },
+
+  async search(root, [initial] = []) {
+    const input = $q(root, '#q'), out = $q(root, '#results');
+    const categories = $q(root, '#categories-box');
+    const recentBox = $q(root, '#recent-box');
+    const recentRow = $q(root, '#recent');
+    let timer, seq = 0;
+
+    // Historial individual por usuario, nunca compartido entre cuentas
+    const recentKey = 'ss_recent_searches_' + (State.user?.id || 'anon');
+    localStorage.removeItem('ss_recent_searches'); // clave antigua compartida
+    const getRecent = () => {
+      try { return JSON.parse(localStorage.getItem(recentKey) || '[]'); }
+      catch { return []; }
+    };
+    const paintRecent = () => {
+      const recent = getRecent();
+      recentBox.classList.toggle('hidden', !recent.length || !!input.value.trim());
+      recentRow.replaceChildren(...recent.map(q => {
+        const chip = el('button', 'chip', q);
+        chip.type = 'button';
+        chip.onclick = () => { input.value = q; run(); };
+        return chip;
+      }));
+    };
+    const saveRecent = q => {
+      const recent = [q, ...getRecent().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+      try { localStorage.setItem(recentKey, JSON.stringify(recent)); } catch {}
+    };
+    $q(root, '#recent-clear').onclick = () => {
+      try { localStorage.removeItem(recentKey); } catch {}
+      paintRecent();
+    };
+
+    const grouped = (tracks, q) => {
+      const wrap = el('div', 'search-results');
+      const top = tracks[0];
+
+      const topBox = el('section', 'home-section');
+      topBox.append(el('div', 'section-head', ''));
+      topBox.firstChild.append(el('h2', '', 'Resultado principal'));
+      const topCard = el('article', 'top-result');
+      topCard.tabIndex = 0;
+      const img = el('img');
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      setCover(img, top.cover, 320);
+      img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+      const play = el('button', 'card-play top-play');
+      play.type = 'button';
+      play.setAttribute('aria-label', 'Reproducir ' + top.title);
+      play.innerHTML = ICON_PLAY;
+      play.onclick = e => { e.stopPropagation(); playTrack(tracks, 0); };
+      topCard.append(img, el('b', 'top-title', top.title),
+        el('span', 'muted', 'Canción · ' + top.artist), play);
+      topCard.onclick = () => playTrack(tracks, 0);
+      topCard.onkeydown = e => { if (e.key === 'Enter') playTrack(tracks, 0); };
+      topBox.append(topCard);
+
+      const songsBox = el('section', 'home-section');
+      const songsHead = el('div', 'section-head');
+      songsHead.append(el('h2', '', 'Canciones'));
+      songsBox.append(songsHead, trackList(tracks.slice(0, 10)));
+
+      const columns = el('div', 'search-columns');
+      columns.append(topBox, songsBox);
+      wrap.append(columns);
+
+      const artists = [...new Map(tracks.filter(t => t.artist)
+        .map(t => [t.artist.toLowerCase(), t])).values()].slice(0, 8);
+      if (artists.length > 1) {
+        const box = el('section', 'home-section');
+        const head = el('div', 'section-head');
+        head.append(el('h2', '', 'Artistas'));
+        const row = el('div', 'cards-row');
+        artists.forEach(t => {
+          const card = el('button', 'artist-card');
+          card.type = 'button';
+          const avatar = el('img');
+          avatar.alt = '';
+          avatar.loading = 'lazy';
+          avatar.referrerPolicy = 'no-referrer';
+          setCover(avatar, t.cover, 320);
+          avatar.onerror = () => { avatar.onerror = null; avatar.src = '/image/ilogo.png'; };
+          card.append(avatar, el('b', '', t.artist), el('span', 'muted', 'Artista'));
+          card.onclick = () => { location.hash = '#/artist/' + encodeURIComponent(t.artist); };
+          row.append(card);
+        });
+        box.append(head, row);
+        wrap.append(box);
+      }
+
+      const albums = [...new Map(tracks.filter(t => t.album)
+        .map(t => [t.album.toLowerCase(), t])).values()].slice(0, 8);
+      if (albums.length) {
+        const box = el('section', 'home-section');
+        const head = el('div', 'section-head');
+        head.append(el('h2', '', 'Álbumes'));
+        const row = el('div', 'cards-row');
+        albums.forEach(t => {
+          const card = el('button', 'artist-card album-card');
+          card.type = 'button';
+          const cover = el('img');
+          cover.alt = '';
+          cover.loading = 'lazy';
+          cover.referrerPolicy = 'no-referrer';
+          setCover(cover, t.cover, 320);
+          cover.onerror = () => { cover.onerror = null; cover.src = '/image/ilogo.png'; };
+          card.append(cover, el('b', '', t.album), el('span', 'muted', t.artist));
+          card.onclick = () => { location.hash = '#/album/' + encodeURIComponent(t.album) + '/' + encodeURIComponent(t.artist); };
+          row.append(card);
+        });
+        box.append(head, row);
+        wrap.append(box);
+      }
+      return wrap;
+    };
+
+    const run = async () => {
+      const q = input.value.trim();
+      paintRecent();
+      if (!q) {
+        out.replaceChildren();
+        categories.classList.remove('hidden');
+        paintRecent();
+        return;
+      }
+      const n = ++seq;
+      categories.classList.add('hidden');
+      recentBox.classList.add('hidden');
+      out.replaceChildren(el('p', 'muted', 'Buscando…'));
+      try {
+        const r = uniqueTracks(await api('/music/search?q=' + encodeURIComponent(q)));
+        if (n !== seq) return;
+        if (r.length) {
+          saveRecent(q);
+          out.replaceChildren(grouped(r, q));
+        } else {
+          out.replaceChildren(el('p', 'muted', 'Sin resultados para «' + q + '». Prueba con otro artista o género.'));
+        }
+      } catch (x) {
+        if (n === seq) out.replaceChildren(el('p', 'err', x.message));
+      }
+    };
+
+    root.querySelectorAll('.category').forEach(card => {
+      card.onclick = () => { input.value = card.dataset.q; run(); };
+    });
+
+    if (initial) { input.value = initial; run(); }
+    paintRecent();
+    input.oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 400);
+    };
+    if (!initial) input.focus();
+
+    return () => clearTimeout(timer);
+  },
+
+  async library(root) {
+    const grid = $q(root, '#lists');
+    const empty = $q(root, '#lib-empty');
+    const search = $q(root, '#lib-q');
+    const sort = $q(root, '#lib-sort');
+    let playlists = [];
+    let filter = 'all';
+
+    const paint = () => {
+      const q = search.value.trim().toLowerCase();
+      let lists = playlists.filter(p =>
+        (filter === 'all' || (filter === 'favorites' ? p.isFavorites : !p.isFavorites)) &&
+        (!q || p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q)));
+      if (sort.value === 'name') lists = [...lists].sort((a, b) => a.name.localeCompare(b.name));
+      if (sort.value === 'count') lists = [...lists].sort((a, b) => b.count - a.count);
+      grid.replaceChildren(...lists.map(p => {
+        const a = el('a', 'tile library-tile');
+        a.href = '#/detail/playlist/' + p.id;
+        if (p.isFavorites) {
+          a.append(el('span', 'tile-favs', '♥'));
+        } else {
+          const img = el('img');
+          img.alt = '';
+          img.loading = 'lazy';
+          img.referrerPolicy = 'no-referrer';
+          setCover(img, p.cover, 360);
+          img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+          a.append(img);
+        }
+        a.append(el('b', '', p.name),
+          el('span', 'muted', (p.isFavorites ? 'Lista · ' : 'Lista · ') + p.count + ' canciones'));
+        if (p.description) a.append(el('span', 'muted tile-desc', p.description));
+        return a;
+      }));
+      empty.classList.toggle('hidden', lists.length > 0);
+    };
+
+    const load = async () => {
+      grid.replaceChildren(el('div', 'skeleton card-skeleton'), el('div', 'skeleton card-skeleton'));
+      playlists = await api('/library/playlists').catch(() => []);
+      paint();
+    };
+
+    root.querySelectorAll('[data-lib-filter]').forEach(chip => {
+      chip.onclick = () => {
+        filter = chip.dataset.libFilter;
+        root.querySelectorAll('[data-lib-filter]').forEach(c => c.classList.toggle('on', c === chip));
+        paint();
+      };
+    });
+    search.oninput = paint;
+    sort.onchange = paint;
+    $q(root, '#new').onclick = () => createPlaylistFlow(load);
+    $q(root, '#lib-smart').onclick = () => {
+      const name = prompt('Nombre de tu lista inteligente:', 'Mi lista ✨');
+      if (!name) return;
+      const genre = prompt('Género (déjalo vacío para todos):', '') || '';
+      const artist = prompt('Artista (déjalo vacío para todos):', '') || '';
+      const sourceInput = (prompt(
+        'Fuente: catalogo, favoritos o historial', 'catalogo') || 'catalogo')
+        .toLowerCase();
+      const source = sourceInput.startsWith('fav') ? 'favorites'
+        : sourceInput.startsWith('hist') ? 'history' : 'catalog';
+      api('/library/playlists/smart', { method: 'POST',
+        body: { name, genre, artist, source } })
+        .then(() => { toast('Lista inteligente creada ✨'); paint(); })
+        .catch(e => toast(e.message));
+    };
+    $q(root, '#lib-import').onclick = () => {
+      let close;
+      const form = el('form', 'playlist-form');
+      const name = el('input');
+      name.type = 'text'; name.maxLength = 60; name.placeholder = 'Nombre de la lista';
+      const text = el('textarea');
+      text.rows = 8;
+      text.placeholder = 'Pega una canción por línea:\nBad Bunny - Tití Me Preguntó\nKarol G - Provenza';
+      const err = el('p', 'err');
+      const submit = el('button', 'btn', 'Importar lista');
+      submit.type = 'submit';
+      form.append(el('label', '', 'Nombre'), name,
+        el('label', '', 'Canciones (máx. 30)'), text, err, submit);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        submit.disabled = true;
+        submit.textContent = 'Buscando canciones…';
+        try {
+          const r = await api('/library/import', { method: 'POST',
+            body: { name: name.value.trim() || 'Lista importada', text: text.value } });
+          close();
+          toast('Importadas ' + r.count + ' de ' + r.requested + ' canciones');
+          load();
+        } catch (x) { err.textContent = x.message; submit.disabled = false;
+          submit.textContent = 'Importar lista'; }
+      };
+      close = openModal('Importar lista', form);
+    };
+    load();
+  },
+
+  async detail(root, [type, id]) {
+    if (type !== 'playlist') {
+      $q(root, '#d-title').textContent = 'Próximamente';
+      return;
+    }
+
+    let p = await api('/library/playlists/' + id);
+    const paintHead = () => {
+      $q(root, '#d-title').textContent = p.name;
+      $q(root, '#d-desc').textContent = p.description || '';
+      $q(root, '#d-kicker').textContent = p.isFavorites ? 'Tus favoritos' : 'Lista';
+      const total = p.tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
+      $q(root, '#d-count').textContent = p.tracks.length + ' canciones' +
+        (total ? ' · ' + Math.round(total / 60) + ' min' : '');
+      const heart = $q(root, '#d-cover-heart');
+      const img = $q(root, '#d-cover-img');
+      heart.classList.toggle('hidden', !p.isFavorites);
+      img.classList.toggle('hidden', !!p.isFavorites);
+      $q(root, '#d-cover').classList.toggle('is-favs', !!p.isFavorites);
+      if (!p.isFavorites) {
+        img.referrerPolicy = 'no-referrer';
+        setCover(img, p.tracks[0]?.cover, 544);
+        img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+      }
+      $q(root, '#d-edit').classList.toggle('hidden', !!p.isFavorites);
+      $q(root, '#d-del').classList.toggle('hidden', !!p.isFavorites);
+    };
+    paintHead();
+
+    $q(root, '#d-play').onclick = () => {
+      if (!p.tracks.length) return toast('Esta lista aún no tiene canciones');
+      if (Player.shuffle) Player.toggleShuffle();
+      Player.play(p.tracks, 0);
+    };
+    $q(root, '#d-shuffle').onclick = () => {
+      if (!p.tracks.length) return toast('Esta lista aún no tiene canciones');
+      if (!Player.shuffle) Player.toggleShuffle();
+      Player.play(p.tracks, Math.floor(Math.random() * p.tracks.length));
+    };
+    $q(root, '#d-download').onclick = async () => {
+      if (!State.user?.premium && State.user?.role !== 'superadmin') {
+        toast('⬇️ Las descargas sin conexión son ventaja Premium 👑');
+        return;
+      }
+      if (!('caches' in window)) { toast('Tu navegador no permite descargas'); return; }
+      const cache = await caches.open('offline-audio');
+      let done = 0;
+      toast('Descargando ' + data.tracks.length + ' canciones…');
+      for (const track of data.tracks) {
+        const key = '/offline/' + track.id;
+        if (await cache.match(key)) { done++; continue; }
+        try {
+          const res = await fetch('/api/music/stream/' +
+            encodeURIComponent(track.id) + '?token=' + State.token +
+            '&q=' + (State.user.settings?.downloadQuality || 'normal'));
+          if (res.ok) { await cache.put(key, res); done++; }
+        } catch { /* sigue con la siguiente */ }
+      }
+      toast('⬇️ ' + done + '/' + data.tracks.length +
+        ' canciones listas sin conexión');
+    };
+    $q(root, '#d-invite').onclick = () => {
+      let close;
+      const form = el('form', 'playlist-form');
+      const email = el('input');
+      email.type = 'email'; email.required = true;
+      email.placeholder = 'correo@ejemplo.com';
+      const err = el('p', 'err');
+      const submit = el('button', 'btn', 'Invitar a colaborar');
+      submit.type = 'submit';
+      form.append(el('p', 'muted',
+        'La persona verá esta lista en su biblioteca y podrá añadir canciones contigo.'),
+        el('label', '', 'Correo en spotiSong'), email, err, submit);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        try {
+          await api('/library/playlists/' + id + '/collaborators',
+            { method: 'POST', body: { email: email.value.trim() } });
+          close();
+          toast('Colaborador añadido 👥');
+        } catch (x) { err.textContent = x.message; }
+      };
+      close = openModal('Lista colaborativa', form);
+    };
+    $q(root, '#d-edit').onclick = () => {
+      let close;
+      const form = playlistForm(
+        { name: p.name, description: p.description || '', submitText: 'Guardar cambios' },
+        async data => {
+          const updated = await api('/library/playlists/' + id, { method: 'PATCH', body: data });
+          p = { ...p, ...updated };
+          paintHead();
+          close();
+          toast('Lista actualizada');
+        });
+      close = openModal('Editar lista', form);
+    };
+    $q(root, '#d-del').onclick = () => {
+      const wrap = el('div', 'picker');
+      wrap.append(el('p', 'muted', 'Se borrará «' + p.name + '» con sus ' + p.tracks.length + ' canciones. No se puede deshacer.'));
+      const actions = el('div', 'modal-actions');
+      const cancel = el('button', 'btn ghost', 'Cancelar');
+      cancel.type = 'button';
+      const del = el('button', 'btn danger-btn', 'Borrar lista');
+      del.type = 'button';
+      actions.append(cancel, del);
+      wrap.append(actions);
+      const close = openModal('¿Borrar esta lista?', wrap);
+      cancel.onclick = close;
+      del.onclick = async () => {
+        await api('/library/playlists/' + id, { method: 'DELETE' });
+        close();
+        toast('Lista borrada');
+        location.hash = '#/library';
+      };
+    };
+
+    const tracksBox = $q(root, '#d-tracks');
+    if (!p.tracks.length) {
+      const empty = el('section', 'empty-state');
+      empty.append(el('h2', '', 'Añade tu primera canción'),
+        el('p', 'muted', 'Busca música y usa el menú ⋯ de cualquier canción para añadirla aquí.'));
+      const cta = el('a', 'btn empty-cta', 'Explorar música');
+      cta.href = '#/search';
+      empty.append(cta);
+      tracksBox.replaceChildren(empty);
+    } else {
+      tracksBox.replaceChildren(trackList(p.tracks, {
+        onRemove: async (t, li) => {
+          await api(`/library/playlists/${id}/tracks/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+          api('/auth/excluded', { method: 'POST', body: { trackId: t.id } }).catch(() => {});
+          p.tracks = p.tracks.filter(x => x.id !== t.id);
+          li.remove();
+          paintHead();
+          toast('Quitada de «' + p.name + '»');
+        }
+      }));
+    }
+  },
+
+  async artist(root, [encoded] = []) {
+    const name = encoded || ''; // el router ya decodifica
+    if (!$q(root, '#a-name')) return;
+    $q(root, '#a-name').textContent = name;
+    $q(root, '#a-tracks').replaceChildren(el('p', 'muted', 'Cargando…'));
+    try {
+      const data = await api('/music/artist?name=' + encodeURIComponent(name));
+      setCover($q(root, '#a-cover'), data.cover, 544);
+      $q(root, '#a-count').textContent = data.tracks.length + ' canciones populares';
+      $q(root, '#a-tracks').replaceChildren(trackList(data.tracks.slice(0, 10)));
+      $q(root, '#a-play').onclick = () => data.tracks.length && Player.play(data.tracks, 0);
+      $q(root, '#a-shuffle').onclick = () => {
+        if (!data.tracks.length) return;
+        if (!Player.shuffle) Player.toggleShuffle();
+        Player.play(data.tracks, Math.floor(Math.random() * data.tracks.length));
+      };
+      if (data.albums.length) {
+        $q(root, '#a-albums-box').classList.remove('hidden');
+        $q(root, '#a-albums').replaceChildren(...data.albums.map(album => {
+          const card = el('button', 'artist-card album-card');
+          card.type = 'button';
+          const img = el('img');
+          img.alt = '';
+          img.loading = 'lazy';
+          setCover(img, album.cover, 320);
+          card.append(img, el('b', '', album.title), el('span', 'muted', 'Álbum'));
+          card.onclick = () => {
+            location.hash = '#/album/' + encodeURIComponent(album.title) + '/' + encodeURIComponent(album.artist);
+          };
+          return card;
+        }));
+      }
+      if (data.related.length) {
+        $q(root, '#a-related-box').classList.remove('hidden');
+        $q(root, '#a-related').replaceChildren(...data.related.map(rel => {
+          const card = el('button', 'artist-card');
+          card.type = 'button';
+          const img = el('img');
+          img.alt = '';
+          img.loading = 'lazy';
+          setCover(img, rel.cover, 320);
+          card.append(img, el('b', '', rel.name), el('span', 'muted', 'Artista'));
+          card.onclick = () => { location.hash = '#/artist/' + encodeURIComponent(rel.name); };
+          return card;
+        }));
+      }
+    } catch (x) {
+      $q(root, '#a-tracks')?.replaceChildren(el('p', 'err', x.message));
+    }
+  },
+
+  async album(root, [encodedTitle, encodedArtist] = []) {
+    const title = encodedTitle || '';
+    const artist = encodedArtist || '';
+    if (!$q(root, '#al-title')) return;
+    $q(root, '#al-title').textContent = title;
+    $q(root, '#al-artist').textContent = artist;
+    $q(root, '#al-tracks').replaceChildren(el('p', 'muted', 'Cargando…'));
+    try {
+      const data = await api('/music/album?title=' + encodeURIComponent(title) +
+        '&artist=' + encodeURIComponent(artist));
+      setCover($q(root, '#al-cover'), data.cover, 544);
+      const total = data.tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
+      $q(root, '#al-count').textContent = data.tracks.length + ' canciones' +
+        (total ? ' · ' + Math.round(total / 60) + ' min' : '');
+      const artistEl = $q(root, '#al-artist');
+      artistEl.textContent = '';
+      const link = el('a', 'link', data.artist);
+      link.href = '#/artist/' + encodeURIComponent(data.artist);
+      artistEl.append(link);
+      $q(root, '#al-tracks').replaceChildren(trackList(data.tracks));
+      $q(root, '#al-play').onclick = () => data.tracks.length && Player.play(data.tracks, 0);
+      $q(root, '#al-shuffle').onclick = () => {
+        if (!data.tracks.length) return;
+        if (!Player.shuffle) Player.toggleShuffle();
+        Player.play(data.tracks, Math.floor(Math.random() * data.tracks.length));
+      };
+    } catch (x) {
+      $q(root, '#al-tracks').replaceChildren(el('p', 'err', x.message));
+    }
+  }
+,
+
+  async personality(root) {
+    let data;
+    try { data = await api('/music/personality'); }
+    catch (x) {
+      $q(root, '#persona-name').textContent = 'Ups';
+      $q(root, '#persona-text').textContent = x.message;
+      return;
+    }
+    if (!data.ready) {
+      $q(root, '#persona-emoji').textContent = '🌱';
+      $q(root, '#persona-name').textContent = 'Aún te estamos conociendo';
+      $q(root, '#persona-text').textContent =
+        'Escucha unas cuantas canciones y marca favoritos: con eso calculamos tu personalidad musical y buscamos a tu alma gemela.';
+      $q(root, '#persona-meta').textContent = data.plays + ' canciones escuchadas · ' + data.favorites + ' favoritos';
+      $q(root, '#persona-share').classList.add('hidden');
+      $q(root, '#soulmate-content').replaceChildren(
+        el('p', 'muted', 'Tu alma gemela aparecerá cuando haya suficiente historial para comparar gustos.'));
+      return;
+    }
+
+    $q(root, '#persona-emoji').textContent = data.archetype.emoji;
+    $q(root, '#persona-name').textContent = data.archetype.name;
+    $q(root, '#persona-text').textContent = data.archetype.text;
+    $q(root, '#persona-meta').textContent =
+      (data.topGenre ? 'Género dominante: ' + data.topGenre + ' · ' : '') +
+      data.plays + ' escuchas · ' + data.favorites + ' favoritos';
+
+    $q(root, '#persona-traits').replaceChildren(...data.traits.map(trait => {
+      const row = el('div', 'trait');
+      const bar = el('div', 'trait-bar');
+      const fill = el('i');
+      fill.style.width = trait.value + '%';
+      bar.append(fill);
+      row.append(el('span', 'trait-name', trait.name), bar,
+        el('span', 'trait-value', trait.value + '%'));
+      return row;
+    }));
+
+    const list = (items, emptyText) => items.length
+      ? items.map((item, i) => {
+          const row = el('div', 'persona-row');
+          row.append(el('span', 'persona-rank', String(i + 1)),
+            el('span', 'persona-item', item.name));
+          return row;
+        })
+      : [el('p', 'muted', emptyText)];
+    $q(root, '#persona-genres').replaceChildren(
+      ...list(data.topGenres, 'Aún sin género dominante: sigue escuchando.'));
+    $q(root, '#persona-artists').replaceChildren(
+      ...list(data.topArtists, 'Aún sin artistas de cabecera.'));
+
+    const soul = data.soulmate;
+    const box = $q(root, '#soulmate-content');
+    if (!soul) {
+      box.replaceChildren(el('p', 'muted',
+        'Todavía no hay otra persona con historial suficiente en spotiSong. Invita a alguien y descubrid vuestra compatibilidad.'));
+    } else {
+      const wrap = el('div', 'soulmate-match');
+      const ring = el('div', 'soulmate-ring', soul.score + '%');
+      const info = el('div');
+      info.append(el('h2', 'soulmate-name', soul.name),
+        el('p', 'muted', 'Compatibilidad musical' +
+          (soul.theirGenre ? ' · su género: ' + soul.theirGenre : '')));
+      if (soul.sharedArtists.length) {
+        info.append(el('p', 'muted', 'Compartís: ' + soul.sharedArtists.join(', ')));
+      }
+      wrap.append(ring, info);
+      box.replaceChildren(wrap);
+    }
+
+    $q(root, '#persona-share').onclick = async () => {
+      const text = 'Mi personalidad musical en spotiSong: ' + data.archetype.emoji + ' ' +
+        data.archetype.name + (data.topGenre ? ' (género dominante: ' + data.topGenre + ')' : '') +
+        (soul ? '. Mi alma gemela musical: ' + soul.name + ' (' + soul.score + '% compatible)' : '');
+      try {
+        if (navigator.share) await navigator.share({ title: 'Mi personalidad musical', text });
+        else { await navigator.clipboard.writeText(text); toast('Personalidad copiada'); }
+      } catch {}
+    };
+  }
+,
+
+  async contest(root, [id] = []) {
+    const paint = data => {
+      $q(root, '#contest-title').textContent = data.title;
+      $q(root, '#contest-desc').textContent = data.description || '';
+      const ends = data.endsAt ? new Date(data.endsAt) : null;
+      $q(root, '#contest-meta').textContent =
+        data.totalVotes + ' votos · ' +
+        (data.status === 'active'
+          ? 'Termina el ' + ends.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
+          : 'Concurso cerrado');
+      const winnerBox = $q(root, '#contest-winner');
+      if (data.status === 'closed' && data.winner) {
+        const banner = el('section', 'contest-winner-banner',
+          '🏆 Ganador: ' + data.winner);
+        winnerBox.replaceChildren(banner);
+      } else winnerBox.replaceChildren();
+
+      $q(root, '#contest-candidates').replaceChildren(...data.candidates.map(c => {
+        const pct = data.totalVotes ? Math.round(c.votes / data.totalVotes * 100) : 0;
+        const card = el('article', 'contest-card' + (data.myVote === c.artist ? ' voted' : ''));
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        setCover(img, c.cover, 320);
+        const bar = el('div', 'trait-bar');
+        const fill = el('i');
+        fill.style.width = pct + '%';
+        bar.append(fill);
+        const btn = el('button', 'btn contest-vote',
+          data.myVote === c.artist ? '✓ Tu voto' : 'Votar');
+        btn.type = 'button';
+        btn.disabled = data.status !== 'active';
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            paint(await api('/music/contests/' + data.id + '/vote',
+              { method: 'POST', body: { artist: c.artist } }));
+            toast('Voto registrado por ' + c.artist);
+          } catch (x) { toast(x.message); btn.disabled = false; }
+        };
+        card.append(img, el('b', '', c.artist),
+          el('span', 'muted', c.votes + ' votos · ' + pct + '%'), bar, btn);
+        return card;
+      }));
+    };
+    try {
+      const data = id
+        ? await api('/music/contests/' + id)
+        : await api('/music/contests/active');
+      if (!data) {
+        $q(root, '#contest-title').textContent = 'Sin concurso activo';
+        $q(root, '#contest-desc').textContent = 'Cuando el administrador lance un concurso, aparecerá aquí y te avisaremos en notificaciones.';
+        return;
+      }
+      paint(data);
+    } catch (x) {
+      $q(root, '#contest-title').textContent = 'Ups';
+      $q(root, '#contest-desc').textContent = x.message;
+    }
+  },
+
+  async settings(root) {
+    const user = State.user || {};
+    const cfg = user.settings || {};
+    $q(root, '#settings-premium').textContent = user.premium
+      ? '👑 Perfil Premium activo' + (user.premiumUntil
+        ? ' hasta el ' + new Date(user.premiumUntil).toLocaleDateString('es-ES') : '')
+      : 'Perfil gratuito · dona desde soporte para activar Premium 👑';
+    $q(root, '#set-name').value = user.displayName || '';
+    $q(root, '#set-email').value = user.email || '';
+
+    const save = async patch => {
+      try {
+        const out = await api('/auth/settings', { method: 'PATCH', body: patch });
+        State.user = out.user;
+        applyAppearance(out.user);
+        if (patch.language && patch.language !== 'es') {
+          toast('Language updated');
+        } else if (patch.language === 'es') {
+          location.reload();
+        } else {
+          toast('Configuración guardada');
+        }
+      } catch (e) { toast(e.message); }
+    };
+    const bindSwitch = (id, key) => {
+      const input = $q(root, id);
+      input.checked = cfg[key] !== false && cfg[key] !== undefined
+        ? !!cfg[key] : key !== 'privateSession';
+      if (key === 'privateSession') input.checked = !!cfg.privateSession;
+      input.onchange = () => save({ [key]: input.checked });
+    };
+    bindSwitch('#set-autoplay', 'autoplay');
+    bindSwitch('#set-explicit', 'explicitContent');
+    bindSwitch('#set-activity', 'showActivity');
+    bindSwitch('#set-private', 'privateSession');
+    bindSwitch('#set-notify-contests', 'notifyContests');
+    bindSwitch('#set-notify-support', 'notifySupport');
+    bindSwitch('#set-notify-donations', 'notifyDonations');
+
+    const crossfade = $q(root, '#set-crossfade');
+    crossfade.value = cfg.crossfadeSeconds ?? 4;
+    const paintCrossfade = () => {
+      $q(root, '#set-crossfade-label').textContent =
+        Number(crossfade.value) === 0 ? 'Sin fundido entre canciones'
+          : 'Fundido de ' + crossfade.value + ' segundos entre canciones';
+    };
+    paintCrossfade();
+    crossfade.oninput = paintCrossfade;
+    crossfade.onchange = () => save({ crossfadeSeconds: Number(crossfade.value) });
+
+    const quality = $q(root, '#set-quality');
+    quality.value = cfg.audioQuality || 'normal';
+    quality.onchange = () => save({ audioQuality: quality.value });
+    const downloadQuality = $q(root, '#set-download-quality');
+    downloadQuality.value = cfg.downloadQuality || 'normal';
+    downloadQuality.onchange = () =>
+      save({ downloadQuality: downloadQuality.value });
+    const language = $q(root, '#set-language');
+    language.value = cfg.language || 'es';
+    language.onchange = () => save({ language: language.value });
+
+    // Apariencia: colores comunes, tema y logo Premium
+    const colors = ['#1ed760', '#1db954', '#e13300', '#e8115b', '#8d67ab',
+      '#477d95', '#148a08', '#ba5d07', '#e61e32', '#0d73ec', '#f59b23',
+      '#bc5900', '#777777', '#d84000'];
+    const swatches = $q(root, '#color-swatches');
+    swatches.replaceChildren(...colors.map(color => {
+      const btn = el('button', 'color-swatch' +
+        ((cfg.themeColor || '#1ed760') === color ? ' on' : ''));
+      btn.type = 'button';
+      btn.style.background = color;
+      btn.setAttribute('aria-label', color);
+      btn.onclick = () => {
+        swatches.querySelectorAll('.color-swatch')
+          .forEach(b => b.classList.toggle('on', b === btn));
+        save({ themeColor: color });
+      };
+      return btn;
+    }));
+    const themeMode = $q(root, '#set-theme-mode');
+    themeMode.value = cfg.themeMode || 'dark';
+    themeMode.onchange = () => save({ themeMode: themeMode.value });
+    $q(root, '#set-logo').onchange = e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!user.premium && user.role !== 'superadmin') {
+        toast('Cambiar el logo es una ventaja Premium 👑');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => save({ logo: String(reader.result) });
+      reader.readAsDataURL(file);
+    };
+    $q(root, '#set-logo-clear').onclick = () => save({ logo: '' });
+
+    // Premium: estado y modal de ventajas con límites claros
+    $q(root, '#premium-donate').classList.toggle('hidden', !!user.premium);
+    $q(root, '#premium-status').textContent = user.premium
+      ? 'Tu Premium está activo 👑 Disfruta descargas, calidad alta, logo personalizado y sin avisos.'
+      : 'Estás en el plan gratis. Dona para desbloquear descargas, calidad alta y más.';
+    const premiumModal = $q(root, '#premium-modal');
+    $q(root, '#premium-open').onclick = () =>
+      premiumModal.classList.remove('hidden');
+    $q(root, '#premium-close').onclick = () =>
+      premiumModal.classList.add('hidden');
+    premiumModal.onclick = e => {
+      if (e.target === premiumModal) premiumModal.classList.add('hidden');
+    };
+    $q(root, '#premium-donate').onclick = () => {
+      premiumModal.classList.add('hidden');
+      // La solicitud se crea solo al confirmar "Ya doné" en el flujo.
+      window.openDonation?.();
+    };
+
+    $q(root, '#profile-form').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const out = await api('/auth/profile', { method: 'PATCH', body: {
+          displayName: $q(root, '#set-name').value.trim(),
+          email: $q(root, '#set-email').value.trim(),
+          password: $q(root, '#set-email-pass').value
+        } });
+        State.user = out.user;
+        toast('Perfil actualizado');
+      } catch (err) { toast(err.message); }
+    };
+
+    $q(root, '#password-form').onsubmit = async e => {
+      e.preventDefault();
+      const next = $q(root, '#set-pass-new').value;
+      if (next !== $q(root, '#set-pass-repeat').value) {
+        toast('Las contraseñas nuevas no coinciden');
+        return;
+      }
+      try {
+        const out = await api('/auth/change-password', { method: 'POST', body: {
+          currentPassword: $q(root, '#set-pass-current').value,
+          newPassword: next
+        } });
+        e.target.reset();
+        toast(out.message || 'Contraseña actualizada');
+      } catch (err) { toast(err.message); }
+    };
+
+    const paintDownloads = async () => {
+      try {
+        const cache = await caches.open('offline-audio');
+        const keys = await cache.keys();
+        const estimate = navigator.storage?.estimate
+          ? await navigator.storage.estimate() : null;
+        $q(root, '#downloads-info').textContent =
+          keys.length + ' canción(es) descargada(s) para escuchar sin conexión' +
+          (estimate?.usage
+            ? ' · ' + (estimate.usage / 1048576).toFixed(1) + ' MB usados en total'
+            : '');
+      } catch {
+        $q(root, '#downloads-info').textContent =
+          'Las descargas no están disponibles en este navegador.';
+      }
+    };
+    paintDownloads();
+    $q(root, '#downloads-clear').onclick = async () => {
+      await caches.delete('offline-audio');
+      toast('Descargas eliminadas');
+      paintDownloads();
+    };
+
+    $q(root, '#settings-logout').onclick = () => {
+      State.setSession(null);
+      State.queue = []; State.index = -1; State.favs = new Set();
+      Player.audio.pause();
+      location.hash = '#/auth';
+    };
+    $q(root, '#settings-delete').onclick = async () => {
+      const password = prompt('Escribe tu contraseña para eliminar tu cuenta para siempre:');
+      if (!password) return;
+      try {
+        await api('/auth/account', { method: 'DELETE', body: { password } });
+        State.setSession(null);
+        location.hash = '#/auth';
+        toast('Cuenta eliminada');
+      } catch (err) { toast(err.message); }
+    };
+  },
+
+  async admin(root, [initialTab] = []) {
+    let me;
+    try { me = await api('/admin/me'); } catch { me = { isAdmin: false }; }
+    if (me.role !== 'superadmin') {
+      $q(root, '#admin-role').textContent =
+        'Sin acceso. Este panel es solo para el superadministrador.';
+      return;
+    }
+    const isSuper = me.role === 'superadmin';
+    $q(root, '#admin-role').textContent =
+      'Acceso como ' + (isSuper ? 'superadministrador' : 'administrador');
+
+    const panes = {
+      resumen: $q(root, '#admin-resumen'),
+      usuarios: $q(root, '#admin-usuarios'),
+      errores: $q(root, '#admin-errores'),
+      concursos: $q(root, '#admin-concursos'),
+      soporte: $q(root, '#admin-soporte'),
+      anuncios: $q(root, '#admin-anuncios')
+    };
+    const loaded = {};
+    root.querySelectorAll('[data-admin-tab]').forEach(tab => {
+      tab.onclick = () => {
+        root.querySelectorAll('[data-admin-tab]').forEach(t =>
+          t.classList.toggle('on', t === tab));
+        Object.entries(panes).forEach(([name, pane]) =>
+          pane.classList.toggle('hidden', name !== tab.dataset.adminTab));
+        load(tab.dataset.adminTab);
+      };
+    });
+
+    const statCard = (label, value, hint = '') => {
+      const card = el('article', 'stat-card');
+      card.append(el('span', 'stat-value', String(value)),
+        el('span', 'stat-label', label));
+      if (hint) card.append(el('span', 'muted stat-hint', hint));
+      return card;
+    };
+
+    async function loadResumen() {
+      const s = await api('/admin/stats');
+      const grid = el('div', 'stats-grid');
+      grid.append(
+        statCard('Usuarios', s.users),
+        statCard('Escuchas registradas', s.plays),
+        statCard('Listas', s.playlists),
+        statCard('Canciones en catálogo', s.tracks),
+        statCard('Concursos activos', s.activeContests, s.contests + ' en total · ' + s.votes + ' votos'),
+        statCard('Errores sin resolver', s.unresolvedErrors, s.errors24h + ' en 24 h'),
+        statCard('Soporte por responder', s.openTickets || 0),
+        statCard('Usuarios Premium 👑', s.premiumUsers || 0));
+      const topBox = el('section', 'home-section');
+      topBox.append(el('div', 'section-head', ''));
+      topBox.firstChild.append(el('h2', '', 'Artistas más escuchados'));
+      const list = el('div', 'persona-list');
+      list.replaceChildren(...(s.topArtists.length
+        ? s.topArtists.map((a, i) => {
+            const row = el('div', 'persona-row');
+            row.append(el('span', 'persona-rank', String(i + 1)),
+              el('span', 'persona-item', a.artist),
+              el('span', 'muted', a.plays + ' escuchas'));
+            return row;
+          })
+        : [el('p', 'muted', 'Aún no hay escuchas registradas.')]));
+      topBox.append(list);
+      panes.resumen.replaceChildren(grid, topBox);
+    }
+
+    async function loadUsuarios() {
+      const users = await api('/admin/users');
+      const wrap = el('div', 'admin-list');
+      users.forEach(u => {
+        const row = el('article', 'admin-row');
+        const info = el('div', 'admin-row-info');
+        info.append(el('b', '', u.name + (u.premium ? ' 👑' : '') + (u.disabled ? ' (desactivado)' : '')),
+          el('span', 'muted', u.email + ' · ' + u.role + ' · ' + u.plays +
+            ' escuchas · ' + u.favorites + ' favoritos'));
+        row.append(info);
+        if (isSuper && u.role !== 'superadmin') {
+          const actions = el('div', 'admin-actions');
+          const roleBtn = el('button', 'btn ghost detail-btn',
+            u.role === 'admin' ? 'Quitar admin' : 'Hacer admin');
+          roleBtn.type = 'button';
+          roleBtn.onclick = async () => {
+            await api('/admin/users/' + u.id, { method: 'PATCH',
+              body: { role: u.role === 'admin' ? 'user' : 'admin' } });
+            toast('Rol actualizado'); loadUsuarios();
+          };
+          const disableBtn = el('button', 'btn ghost detail-btn',
+            u.disabled ? 'Activar' : 'Desactivar');
+          disableBtn.type = 'button';
+          disableBtn.onclick = async () => {
+            await api('/admin/users/' + u.id, { method: 'PATCH',
+              body: { disabled: !u.disabled } });
+            toast(u.disabled ? 'Usuario activado' : 'Usuario desactivado');
+            loadUsuarios();
+          };
+          const resetBtn = el('button', 'btn ghost detail-btn', 'Restablecer clave');
+          resetBtn.type = 'button';
+          resetBtn.onclick = async () => {
+            const r = await api('/admin/users/' + u.id + '/reset-password',
+              { method: 'POST' });
+            openModal('Contraseña temporal',
+              el('p', 'muted', 'Entrega esta clave a ' + r.email +
+                ' y que la cambie al entrar: ' + r.temporary));
+          };
+          const premiumBtn = el('button', 'btn ghost detail-btn',
+            u.premium ? 'Quitar Premium' : 'Activar Premium 👑');
+          premiumBtn.type = 'button';
+          premiumBtn.onclick = async () => {
+            await api('/admin/users/' + u.id + '/premium',
+              { method: 'POST', body: { active: !u.premium, days: 30 } });
+            toast(u.premium ? 'Premium retirado' : 'Premium activado 30 días 👑');
+            loadUsuarios();
+          };
+          actions.append(roleBtn, disableBtn, resetBtn, premiumBtn);
+          row.append(actions);
+        }
+        wrap.append(row);
+      });
+      panes.usuarios.replaceChildren(wrap);
+    }
+
+    async function loadErrores() {
+      const errors = await api('/admin/errors');
+      const wrap = el('div', 'admin-list');
+      if (isSuper) {
+        const clean = el('button', 'btn ghost detail-btn', 'Borrar resueltos');
+        clean.type = 'button';
+        clean.onclick = async () => {
+          const r = await api('/admin/errors/resolved', { method: 'DELETE' });
+          toast(r.deleted + ' errores borrados'); loadErrores();
+        };
+        wrap.append(clean);
+      }
+      if (!errors.length) wrap.append(el('p', 'muted', 'Sin errores registrados. 🎉'));
+      errors.forEach(e => {
+        const row = el('article', 'admin-row' + (e.resolved ? ' resolved' : ''));
+        const info = el('div', 'admin-row-info');
+        info.append(el('b', '', (e.source === 'client' ? 'Navegador' : 'Servidor') +
+            ' · ' + e.message),
+          el('span', 'muted', new Date(e.createdAt).toLocaleString('es-ES') +
+            (e.path ? ' · ' + e.path : '') + (e.user ? ' · ' + e.user : '')));
+        if (e.stack) {
+          const details = el('details', 'error-stack');
+          details.append(el('summary', '', 'Ver detalle técnico'),
+            el('pre', '', e.stack));
+          info.append(details);
+        }
+        const btn = el('button', 'btn ghost detail-btn',
+          e.resolved ? 'Reabrir' : 'Marcar resuelto');
+        btn.type = 'button';
+        btn.onclick = async () => {
+          await api('/admin/errors/' + e.id, { method: 'PATCH',
+            body: { resolved: !e.resolved } });
+          loadErrores();
+        };
+        row.append(info, btn);
+        wrap.append(row);
+      });
+      panes.errores.replaceChildren(wrap);
+    }
+
+    async function loadConcursos() {
+      const contests = await api('/admin/contests');
+      const wrap = el('div', 'admin-list');
+
+      const form = el('form', 'contest-form');
+      const title = el('input');
+      title.type = 'text'; title.required = true; title.maxLength = 100;
+      title.placeholder = 'Título: ¿Cuál es el artista del año?';
+      const desc = el('input');
+      desc.type = 'text'; desc.maxLength = 500;
+      desc.placeholder = 'Descripción (opcional)';
+      const candidates = el('input');
+      candidates.type = 'text';
+      candidates.placeholder = 'Artistas separados por comas (vacío = los más escuchados)';
+      const days = el('input');
+      days.type = 'number'; days.min = 1; days.max = 30; days.value = 7;
+      days.setAttribute('aria-label', 'Duración en días');
+      const create = el('button', 'btn', 'Crear y lanzar a todos');
+      create.type = 'submit';
+      form.append(el('h2', '', 'Nuevo concurso'), title, desc, candidates,
+        el('label', 'muted', 'Duración (días)'), days, create);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        create.disabled = true;
+        try {
+          await api('/admin/contests', { method: 'POST', body: {
+            title: title.value.trim(),
+            description: desc.value.trim(),
+            candidates: candidates.value.split(',').map(x => x.trim()).filter(Boolean),
+            days: Number(days.value) || 7,
+            launch: true
+          } });
+          toast('Concurso lanzado a todos 🏆');
+          loadConcursos();
+        } catch (x) { toast(x.message); create.disabled = false; }
+      };
+      wrap.append(form);
+
+      contests.forEach(c => {
+        const row = el('article', 'admin-row');
+        const info = el('div', 'admin-row-info');
+        info.append(el('b', '', c.title + ' · ' + c.status),
+          el('span', 'muted', c.totalVotes + ' votos · ' +
+            c.candidates.map(x => x.artist + ' (' + x.votes + ')').join(', ') +
+            (c.winner ? ' · 🏆 ' + c.winner : '')));
+        const actions = el('div', 'admin-actions');
+        const view = el('a', 'btn ghost detail-btn', 'Ver');
+        view.href = '#/contest/' + c.id;
+        actions.append(view);
+        if (c.status === 'draft') {
+          const launch = el('button', 'btn ghost detail-btn', 'Lanzar');
+          launch.type = 'button';
+          launch.onclick = async () => {
+            await api('/admin/contests/' + c.id, { method: 'PATCH', body: { action: 'launch' } });
+            toast('Concurso lanzado'); loadConcursos();
+          };
+          actions.append(launch);
+        }
+        if (c.status === 'active') {
+          const close = el('button', 'btn ghost detail-btn', 'Cerrar y coronar');
+          close.type = 'button';
+          close.onclick = async () => {
+            const r = await api('/admin/contests/' + c.id,
+              { method: 'PATCH', body: { action: 'close' } });
+            toast('Ganador: ' + (r.winner || 'sin votos')); loadConcursos();
+          };
+          actions.append(close);
+        }
+        if (isSuper) {
+          const del = el('button', 'btn ghost detail-btn danger', 'Borrar');
+          del.type = 'button';
+          del.onclick = async () => {
+            await api('/admin/contests/' + c.id, { method: 'DELETE' });
+            toast('Concurso borrado'); loadConcursos();
+          };
+          actions.append(del);
+        }
+        row.append(info, actions);
+        wrap.append(row);
+      });
+      panes.concursos.replaceChildren(wrap);
+    }
+
+    async function loadSoporte(selectedId) {
+      const tickets = await api('/admin/support');
+      const wrap = el('div', 'support-admin');
+      if (!tickets.length) {
+        wrap.append(el('p', 'muted', 'Sin mensajes de soporte. 🎉'));
+        panes.soporte.replaceChildren(wrap);
+        return;
+      }
+      // Agrupar por usuario, urgentes y sin leer primero
+      const byUser = new Map();
+      tickets.forEach(t => {
+        const key = t.email || t.user;
+        if (!byUser.has(key)) byUser.set(key, []);
+        byUser.get(key).push(t);
+      });
+      const groups = [...byUser.entries()].map(([email, list]) => ({
+        email,
+        name: list[0].user,
+        premium: list.some(t => t.premium),
+        unread: list.filter(t => !t.readByAdmin && t.status !== 'closed').length,
+        urgent: list.some(t => t.priority === 'urgent' && t.status !== 'closed'),
+        last: list[0],
+        tickets: list
+      })).sort((a, b) =>
+        (b.urgent - a.urgent) || (b.unread - a.unread) ||
+        new Date(b.last.updatedAt) - new Date(a.last.updatedAt));
+
+      let current = tickets.find(t => t.id === selectedId) ||
+        groups[0].tickets[0];
+
+      const listBox = el('aside', 'support-users');
+      const chatBox = el('section', 'support-chat');
+
+      const paintList = () => {
+        listBox.replaceChildren(...groups.map(group => {
+          const btn = el('button', 'support-user' +
+            (group.tickets.some(t => t.id === current.id) ? ' on' : ''));
+          btn.type = 'button';
+          const avatar = el('span', 'support-avatar',
+            (group.name || '?').trim().charAt(0).toUpperCase());
+          const info = el('span', 'support-user-info');
+          info.append(
+            el('b', '', group.name + (group.premium ? ' 👑' : '') +
+              (group.urgent ? ' 🚨' : '')),
+            el('span', 'muted', group.last.messages[group.last.messages.length - 1]?.text || ''));
+          btn.append(avatar, info);
+          if (group.unread) {
+            btn.append(el('span', 'notif-badge support-unread', String(group.unread)));
+          }
+          btn.onclick = () => { current = group.tickets[0]; paintList(); paintChat(); };
+          return btn;
+        }));
+      };
+
+      const paintChat = () => {
+        const t = current;
+        chatBox.replaceChildren();
+        const head = el('header', 'support-chat-head');
+        const title = el('div');
+        title.append(
+          el('b', '', t.user + (t.premium ? ' 👑' : '') +
+            (t.priority === 'urgent' ? ' 🚨 GRAVE' : '')),
+          el('span', 'muted', t.email + ' · ' + t.subject + ' · ' + t.status));
+        head.append(title);
+        const actions = el('div', 'admin-actions');
+        const urgentBtn = el('button', 'btn ghost detail-btn',
+          t.priority === 'urgent' ? 'Quitar grave' : '🚨 Marcar grave');
+        urgentBtn.type = 'button';
+        urgentBtn.onclick = async () => {
+          await api('/admin/support/' + t.id, { method: 'PATCH',
+            body: { priority: t.priority === 'urgent' ? 'normal' : 'urgent' } });
+          loadSoporte(t.id);
+        };
+        actions.append(urgentBtn);
+        if (t.type === 'premium' && isSuper && !t.premium) {
+          const activate = el('button', 'btn detail-btn', 'Activar Premium 👑');
+          activate.type = 'button';
+          activate.onclick = async () => {
+            await api('/admin/users/' + t.userId + '/premium',
+              { method: 'POST', body: { active: true, days: 30 } });
+            await api('/admin/support/' + t.id + '/reply', { method: 'POST',
+              body: { text: '¡Gracias por apoyar spotiSong! Tu perfil Premium ya está activo 👑', close: true } });
+            toast('Premium activado y usuario avisado');
+            loadSoporte(t.id);
+          };
+          actions.append(activate);
+        }
+        if (t.status !== 'closed') {
+          const close = el('button', 'btn ghost detail-btn', 'Cerrar caso');
+          close.type = 'button';
+          close.onclick = async () => {
+            await api('/admin/support/' + t.id,
+              { method: 'PATCH', body: { status: 'closed' } });
+            toast('Caso cerrado');
+            loadSoporte(t.id);
+          };
+          actions.append(close);
+        }
+        head.append(actions);
+
+        // Otras conversaciones del mismo usuario
+        const siblings = groups.find(g => g.tickets.some(x => x.id === t.id))?.tickets || [t];
+        const thread = el('div', 'support-thread');
+        siblings.slice().reverse().forEach(ticket => {
+          thread.append(el('p', 'muted support-subject',
+            (ticket.type === 'premium' ? '👑 ' : '💬 ') + ticket.subject +
+            ' · ' + new Date(ticket.createdAt).toLocaleDateString('es-ES')));
+          ticket.messages.forEach(m => {
+            const bubble = el('div', 'chat-bubble ' + (m.from === 'admin' ? 'mine' : 'theirs'));
+            bubble.append(el('p', '', m.text),
+              el('span', 'chat-time', new Date(m.at).toLocaleString('es-ES',
+                { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
+            thread.append(bubble);
+          });
+        });
+
+        const form = el('form', 'support-reply chat-reply');
+        const input = el('input');
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = t.status === 'closed'
+          ? 'Caso cerrado' : 'Responder a ' + t.user + '…';
+        input.disabled = t.status === 'closed';
+        const send = el('button', 'btn support-send', 'Enviar');
+        send.type = 'submit';
+        send.disabled = t.status === 'closed';
+        form.append(input, send);
+        form.onsubmit = async e => {
+          e.preventDefault();
+          if (!input.value.trim()) return;
+          await api('/admin/support/' + t.id + '/reply',
+            { method: 'POST', body: { text: input.value.trim() } });
+          toast('Respuesta enviada a ' + t.user);
+          Notifications.refresh();
+          loadSoporte(t.id);
+        };
+
+        chatBox.append(head, thread, form);
+        thread.scrollTop = thread.scrollHeight;
+        // Al abrir el chat se marcan leídas TODAS las conversaciones
+        // de ese usuario y el contador desaparece al instante.
+        const unreadSiblings = siblings.filter(x => !x.readByAdmin);
+        if (unreadSiblings.length) {
+          unreadSiblings.forEach(x => { x.readByAdmin = true; });
+          const group = groups.find(g =>
+            g.tickets.some(x => x.id === t.id));
+          if (group) group.unread = 0;
+          paintList();
+          Promise.all(unreadSiblings.map(x =>
+            api('/admin/support/' + x.id, { method: 'PATCH', body: {} })
+              .catch(() => {})))
+            .then(() => Notifications.refresh());
+        }
+      };
+
+      paintList();
+      paintChat();
+      wrap.append(listBox, chatBox);
+      panes.soporte.replaceChildren(wrap);
+    }
+
+    async function loadAnuncios() {
+      const wrap = el('div', 'admin-list');
+      if (isSuper) {
+        const form = el('form', 'settings-card settings-form');
+        form.append(el('h2', '', '📣 Anuncio para todos los usuarios'));
+        const title = el('input'); title.placeholder = 'Título'; title.maxLength = 80; title.required = true;
+        const text = el('input'); text.placeholder = 'Texto del anuncio'; text.maxLength = 300; text.required = true;
+        const send = el('button', 'btn detail-btn', 'Publicar anuncio'); send.type = 'submit';
+        form.append(title, text, send);
+        form.onsubmit = async e => {
+          e.preventDefault();
+          await api('/admin/announcements', { method: 'POST',
+            body: { title: title.value.trim(), text: text.value.trim() } });
+          toast('Anuncio publicado para todos 📣');
+          loadAnuncios();
+        };
+        wrap.append(form);
+      }
+      const list = await api('/admin/announcements');
+      if (!list.length) wrap.append(el('p', 'muted', 'Sin anuncios todavía.'));
+      list.forEach(a => {
+        const row = el('article', 'admin-row' + (a.active ? '' : ' resolved'));
+        const info = el('div', 'admin-row-info');
+        info.append(el('b', '', a.title), el('span', 'muted', a.text),
+          el('span', 'muted', new Date(a.createdAt).toLocaleString('es-ES') +
+            (a.active ? ' · visible' : ' · oculto')));
+        row.append(info);
+        if (isSuper) {
+          const actions = el('div', 'admin-actions');
+          const toggle = el('button', 'btn ghost detail-btn', a.active ? 'Ocultar' : 'Mostrar');
+          toggle.type = 'button';
+          toggle.onclick = async () => {
+            await api('/admin/announcements/' + a.id,
+              { method: 'PATCH', body: { active: !a.active } });
+            loadAnuncios();
+          };
+          const del = el('button', 'btn ghost detail-btn danger', 'Borrar');
+          del.type = 'button';
+          del.onclick = async () => {
+            await api('/admin/announcements/' + a.id, { method: 'DELETE' });
+            loadAnuncios();
+          };
+          actions.append(toggle, del);
+          row.append(actions);
+        }
+        wrap.append(row);
+      });
+      panes.anuncios.replaceChildren(wrap);
+    }
+
+    const loaders = { resumen: loadResumen, usuarios: loadUsuarios, soporte: loadSoporte, anuncios: loadAnuncios,
+      errores: loadErrores, concursos: loadConcursos };
+    async function load(name) {
+      try { await loaders[name](); }
+      catch (x) { panes[name].replaceChildren(el('p', 'err', x.message)); }
+    }
+    const startTab = panes[initialTab] ? initialTab : 'resumen';
+    root.querySelectorAll('[data-admin-tab]').forEach(t =>
+      t.classList.toggle('on', t.dataset.adminTab === startTab));
+    Object.entries(panes).forEach(([name, pane]) =>
+      pane.classList.toggle('hidden', name !== startTab));
+    load(startTab);
+  }
+,
+
+  async wrapped(root) {
+    let data;
+    try { data = await api('/music/wrapped'); }
+    catch (x) {
+      $q(root, '#wrapped-title').textContent = 'Ups';
+      $q(root, '#wrapped-text').textContent = x.message;
+      return;
+    }
+    $q(root, '#wrapped-title').textContent = data.plays
+      ? data.minutes + ' minutos de música'
+      : 'Tu Wrapped está en camino';
+    $q(root, '#wrapped-text').textContent = data.plays
+      ? 'Escuchaste ' + data.plays + ' canciones de ' + data.uniqueArtists +
+        ' artistas' + (data.archetype ? '. Tu personalidad: ' +
+        data.archetype.emoji + ' ' + data.archetype.name + '.' : '.')
+      : 'Escucha música y vuelve: aquí verás tu resumen como en Spotify.';
+    const stat = (label, value) => {
+      const card = el('article', 'stat-card');
+      card.append(el('span', 'stat-value', String(value)),
+        el('span', 'stat-label', label));
+      return card;
+    };
+    $q(root, '#wrapped-stats').replaceChildren(
+      stat('Escuchas', data.plays),
+      stat('Minutos', data.minutes),
+      stat('Artistas distintos', data.uniqueArtists),
+      stat('Género top', data.topGenres[0]?.name || '—'));
+    const list = items => items.length
+      ? items.map((item, i) => {
+          const row = el('div', 'persona-row');
+          row.append(el('span', 'persona-rank', String(i + 1)),
+            el('span', 'persona-item', item.name),
+            el('span', 'muted', item.plays + ' veces'));
+          return row;
+        })
+      : [el('p', 'muted', 'Aún sin datos.')];
+    $q(root, '#wrapped-artists').replaceChildren(...list(data.topArtists));
+    $q(root, '#wrapped-tracks').replaceChildren(...list(data.topTracks));
+    $q(root, '#wrapped-story').onclick = () => {
+      const slides = [
+        { k: 'Tu spotiSong Wrapped', h: data.minutes + ' minutos',
+          p: 'de música que te acompañó' },
+        { k: 'Escuchaste', h: data.plays + ' canciones',
+          p: 'de ' + data.uniqueArtists + ' artistas distintos' },
+        { k: 'Tu artista número 1', h: data.topArtists[0]?.name || '—',
+          p: data.topArtists[0] ? data.topArtists[0].plays + ' veces' : '' },
+        { k: 'Tus canciones top', list: data.topTracks.slice(0, 5) },
+        { k: 'Tus artistas top', list: data.topArtists.slice(0, 5) },
+        { k: 'Tu personalidad', h: data.archetype
+            ? data.archetype.emoji + ' ' + data.archetype.name : 'Alma ecléctica',
+          p: 'Género top: ' + (data.topGenres[0]?.name || '—') },
+        { k: 'Gracias por escuchar', h: 'spotiSong 💚',
+          p: 'Comparte tu Wrapped con quien quieras' }
+      ];
+      const box = $q(root, '#wrapped-story-box');
+      const slide = $q(root, '#story-slide');
+      const bar = $q(root, '#story-progress');
+      let i = 0, timer = null;
+      bar.replaceChildren(...slides.map(() => {
+        const seg = document.createElement('i');
+        seg.append(document.createElement('b'));
+        return seg;
+      }));
+      const show = () => {
+        clearTimeout(timer);
+        [...bar.children].forEach((seg, j) => {
+          seg.className = j < i ? 'done' : j === i ? 'on' : '';
+          const fill = seg.firstChild;
+          fill.style.animation = 'none'; void fill.offsetWidth;
+          fill.style.animation = '';
+        });
+        const s = slides[i];
+        slide.replaceChildren();
+        if (i === slides.length - 1) {
+          slide.append(el('div', 'story-confetti'));
+        }
+        slide.append(el('p', 'kicker', s.k));
+        if (s.list) {
+          const listBox = el('div', 'story-list');
+          s.list.forEach((item, j) => {
+            const row = el('div', 'story-row');
+            row.style.animationDelay = (j * 0.35) + 's';
+            row.append(el('b', '', String(j + 1)),
+              el('span', '', item.name),
+              el('small', '', item.plays + ' veces'));
+            listBox.append(row);
+          });
+          slide.append(listBox);
+        } else {
+          slide.append(el('h2', '', s.h), el('p', '', s.p));
+        }
+        timer = setTimeout(next, 4000);
+      };
+      const next = () => { i < slides.length - 1 ? (i++, show()) : close(); };
+      const prev = () => { if (i > 0) { i--; show(); } };
+      const close = () => { clearTimeout(timer); box.classList.add('hidden'); };
+      $q(root, '#story-next').onclick = next;
+      $q(root, '#story-prev').onclick = prev;
+      $q(root, '#story-close').onclick = close;
+      box.classList.remove('hidden');
+      show();
+    };
+    $q(root, '#wrapped-share').onclick = async () => {
+      const text = 'Mi spotiSong Wrapped ✨ ' + data.minutes + ' minutos, ' +
+        data.plays + ' canciones' +
+        (data.topArtists[0] ? ', artista top: ' + data.topArtists[0].name : '') +
+        (data.archetype ? '. Soy ' + data.archetype.emoji + ' ' + data.archetype.name : '');
+      try {
+        if (navigator.share) await navigator.share({ title: 'Mi Wrapped', text });
+        else { await navigator.clipboard.writeText(text); toast('Wrapped copiado'); }
+      } catch {}
+    };
+  }
+,
+
+  async player(root) {
+    const seek = $q(root, '#seek');
+    const play = $q(root, '#fp-play');
+    if (!seek || !play) return;
+    if (!State.current) { location.hash = '#/home'; return; }
+
+    const paintQueue = () => {
+      const box = $q(root, '#queue');
+      const rows = State.queue.map((t, i) => {
+        const row = el('div', 'queue-row' + (i === State.index ? ' on' : ''));
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        setCover(img, t.cover, 112);
+        img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+        const meta = el('button', 'queue-meta');
+        meta.type = 'button';
+        meta.append(el('span', 't', (i === State.index ? '▶ ' : '') + t.title),
+          el('span', 'a', t.artist));
+        meta.onclick = () => Player.jumpTo(i);
+        row.append(img, meta, el('span', 'row-duration', fmtDuration(t.duration)));
+        const up = el('button', 'queue-btn', '↑');
+        up.type = 'button';
+        up.disabled = i === 0;
+        up.setAttribute('aria-label', 'Subir en la cola');
+        up.onclick = () => Player.moveQueue(i, i - 1);
+        const down = el('button', 'queue-btn', '↓');
+        down.type = 'button';
+        down.disabled = i === State.queue.length - 1;
+        down.setAttribute('aria-label', 'Bajar en la cola');
+        down.onclick = () => Player.moveQueue(i, i + 1);
+        const remove = el('button', 'queue-btn', '✕');
+        remove.type = 'button';
+        remove.disabled = i === State.index;
+        remove.setAttribute('aria-label', 'Quitar de la cola');
+        remove.onclick = () => Player.removeFromQueue(i);
+        row.append(up, down, remove);
+        return row;
+      });
+      box.replaceChildren(...rows);
+    };
+
+    let queueSignature = '';
+    const paint = () => {
+      const a = Player.audio;
+      const c = State.current;
+      if (!a || !c) return;
+      const coverEl = $q(root, '#fp-cover');
+      const want = coverUrl(c.cover, 720);
+      if (coverEl.dataset.src !== want) { coverEl.dataset.src = want; coverEl.src = want; }
+      coverEl.onerror = () => { coverEl.onerror = null; coverEl.src = '/image/ilogo.png'; };
+      $q(root, '#fp-title').textContent = c.title;
+      $q(root, '#fp-artist').textContent = c.artist;
+      const like = $q(root, '#fp-like');
+      const liked = State.favs.has(c.id);
+      like.textContent = liked ? '♥' : '♡';
+      like.classList.toggle('liked', liked);
+      const icon = a.paused ? ICON_PLAY : ICON_PAUSE;
+      if (play.dataset.icon !== (a.paused ? 'p' : 's')) {
+        play.dataset.icon = a.paused ? 'p' : 's';
+        play.innerHTML = icon;
+      }
+      const metaDur = Number(c.duration) || 0;
+      const realDur = isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+      const effDur = metaDur > 20 && realDur ? Math.min(metaDur, realDur)
+        : metaDur || realDur;
+      if (effDur && !seek.matches(':active')) {
+        seek.max = effDur;
+        seek.value = Math.min(a.currentTime, effDur);
+      }
+      $q(root, '#cur').textContent = Player.fmt(Math.min(a.currentTime, effDur || a.currentTime));
+      $q(root, '#dur').textContent = Player.fmt(effDur);
+      Player.paintModes();
+      const signature = State.index + '|' + State.queue.map(t => t.id).join(',');
+      if (signature !== queueSignature) {
+        queueSignature = signature;
+        paintQueue();
+      }
+    };
+
+    seek.oninput = () => {
+      const value = Number(seek.value);
+      if (isFinite(value)) Player.seek(value);
+    };
+    play.onclick = Player.toggle;
+    $q(root, '#fp-next').onclick = () => Player.next(true);
+    $q(root, '#fp-prev').onclick = Player.prev;
+    $q(root, '#fp-shuffle').onclick = Player.toggleShuffle;
+    $q(root, '#fp-repeat').onclick = Player.cycleRepeat;
+    $q(root, '#fp-like').onclick = async () => {
+      const t = State.current;
+      try {
+        const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: t });
+        liked ? State.favs.add(t.id) : State.favs.delete(t.id);
+        paint();
+        toast(liked ? 'Añadida a Me gusta' : 'Eliminada de Me gusta');
+      } catch { toast('No se pudo actualizar Me gusta'); }
+    };
+    $q(root, '#fp-back').onclick = e => {
+      e.preventDefault();
+      history.length > 1 ? history.back() : location.hash = '#/home';
+    };
+
+    // Letras sincronizadas
+    let lyrics = [], lyricsTrackId = '', lyricsOn = false;
+    const lyricsBox = $q(root, '#lyrics-box');
+    const loadLyrics = async () => {
+      const c = State.current;
+      if (!c || lyricsTrackId === c.id) return;
+      lyricsTrackId = c.id;
+      lyricsBox.replaceChildren(el('p', 'muted', 'Buscando la letra…'));
+      try {
+        const data = await api('/music/lyrics?title=' + encodeURIComponent(c.title) +
+          '&artist=' + encodeURIComponent(c.artist));
+        lyrics = data.synced || [];
+        if (lyrics.length) {
+          lyricsBox.replaceChildren(...lyrics.map(line =>
+            el('p', 'lyric-line', line.text || '♪')));
+        } else if (data.plain) {
+          lyricsBox.replaceChildren(...data.plain.split('\n').map(line =>
+            el('p', 'lyric-line plain', line || ' ')));
+        } else {
+          lyricsBox.replaceChildren(el('p', 'muted', 'Letra no disponible para esta canción.'));
+        }
+      } catch {
+        lyricsBox.replaceChildren(el('p', 'muted', 'No se pudo cargar la letra.'));
+      }
+    };
+    const paintLyrics = () => {
+      if (!lyricsOn || !lyrics.length) return;
+      if (State.current?.id !== lyricsTrackId) { loadLyrics(); return; }
+      const now = Player.audio.currentTime;
+      let active = -1;
+      lyrics.forEach((line, i) => { if (line.time <= now) active = i; });
+      [...lyricsBox.children].forEach((node, i) =>
+        node.classList.toggle('on', i === active));
+      lyricsBox.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    $q(root, '#fp-lyrics-btn').onclick = () => {
+      lyricsOn = !lyricsOn;
+      lyricsBox.classList.toggle('hidden', !lyricsOn);
+      if (lyricsOn) loadLyrics();
+    };
+
+    // Ecualizador
+    const eqBox = $q(root, '#eq-box');
+    const presets = {
+      'Plano': [0, 0, 0, 0, 0],
+      'Graves': [7, 5, 1, 0, 0],
+      'Fiesta': [6, 3, 0, 3, 6],
+      'Vocal': [-2, 0, 5, 4, 1],
+      'Chill': [3, 2, 0, -1, -3]
+    };
+    const gains = Player.eqGains();
+    const slidersBox = $q(root, '#eq-sliders');
+    const paintSliders = values => {
+      slidersBox.replaceChildren(...Player.eqBands.map((freq, i) => {
+        const wrap = el('label', 'eq-band');
+        const input = el('input');
+        input.type = 'range'; input.min = -12; input.max = 12; input.step = 1;
+        input.value = values[i];
+        input.setAttribute('aria-label', 'Banda ' + freq + ' Hz');
+        input.oninput = () => {
+          const next = [...slidersBox.querySelectorAll('input')].map(x => Number(x.value));
+          Player.setEq(next);
+        };
+        wrap.append(el('span', 'muted', freq >= 1000 ? (freq / 1000) + 'k' : String(freq)), input);
+        return wrap;
+      }));
+    };
+    paintSliders(gains);
+    $q(root, '#eq-presets').replaceChildren(...Object.entries(presets).map(([name, values]) => {
+      const chip = el('button', 'chip', name);
+      chip.type = 'button';
+      chip.onclick = () => { Player.setEq(values); paintSliders(values); toast('Ecualizador: ' + name); };
+      return chip;
+    }));
+    $q(root, '#fp-dj-btn').onclick = () => Player.toggleDj();
+    $q(root, '#fp-eq-btn').onclick = () => eqBox.classList.toggle('hidden');
+
+    // Temporizador de sueño
+    $q(root, '#fp-sleep-btn').onclick = () => {
+      const wrap = el('div', 'picker');
+      const close = openModal('🌙 Temporizador de sueño', wrap);
+      [5, 10, 15, 30, 45, 60].forEach(min => {
+        const btn = el('button', 'picker-item', min + ' minutos');
+        btn.type = 'button';
+        btn.onclick = () => { Player.sleepTimer(min); close(); };
+        wrap.append(btn);
+      });
+      const off = el('button', 'picker-item', 'Desactivar');
+      off.type = 'button';
+      off.onclick = () => { Player.sleepTimer(0); close(); };
+      wrap.append(off);
+    };
+
+    paint();
+    const unsubscribe = Player.onChange(() => { paint(); paintLyrics(); });
+    return unsubscribe;
+  }
+
+};
+
+window.Views = Views;

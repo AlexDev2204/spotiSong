@@ -1,0 +1,15 @@
+services:
+  spotisong:
+    build: .
+    container_name: spotisong-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    # Los secretos viven en .env, nunca escritos aquí
+    env_file:
+      - .env
+    environment:
+      - PORT=3000
+    volumes:
+      - ./src:/app/src:z
+      - ./public:/app/public:z

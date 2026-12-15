@@ -1,0 +1,22 @@
+<div class="admin">
+  <header class="library-head">
+    <div>
+      <h1>Panel de administración</h1>
+      <p class="muted" id="admin-role"></p>
+    </div>
+  </header>
+  <div class="chips admin-tabs" role="tablist" aria-label="Secciones del panel">
+    <button class="chip on" type="button" data-admin-tab="resumen">Resumen</button>
+    <button class="chip" type="button" data-admin-tab="usuarios">Usuarios</button>
+    <button class="chip" type="button" data-admin-tab="errores">Errores</button>
+    <button class="chip" type="button" data-admin-tab="concursos">Concursos</button>
+    <button class="chip" type="button" data-admin-tab="soporte">Soporte</button>
+    <button class="chip" type="button" data-admin-tab="anuncios">Anuncios</button>
+  </div>
+  <section id="admin-resumen" class="admin-pane"></section>
+  <section id="admin-usuarios" class="admin-pane hidden"></section>
+  <section id="admin-errores" class="admin-pane hidden"></section>
+  <section id="admin-concursos" class="admin-pane hidden"></section>
+  <section id="admin-soporte" class="admin-pane hidden"></section>
+  <section id="admin-anuncios" class="admin-pane hidden"></section>
+</div>
