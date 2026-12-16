@@ -10,7 +10,7 @@
 - **Inicio hecho para ti**: escuchado hace poco, favoritos, mixes diarios, radio infinita y recomendaciones según tu gusto.
 - **Tu biblioteca**: listas propias, colaborativas e inteligentes, importar listas y “Me gusta”.
 - **Reproductor completo**: cola editable y relacionada por género, crossfade configurable, aleatorio, repetir, letras sincronizadas, ecualizador, temporizador de apagado y modo DJ.
-- **Tu personalidad musical**: descubre tu arquetipo, tu alma gemela musical, la actividad de tus amigos y duelos de canciones.
+- **Tu personalidad musical**: descubre tu arquetipo y tu alma gemela musical con match privado, la actividad de tus amigos y duelos de canciones.
 - **Wrapped dinámico**: tu resumen en formato historia animada, con tus minutos, canciones y artistas más escuchados.
 - **Concursos**: vota por tus artistas favoritos en los concursos que lance el administrador.
 - **A tu manera**: 7 idiomas, colores y temas por usuario, privacidad, notificaciones y configuración completa de cuenta.
@@ -33,6 +33,7 @@ Si te gusta el proyecto y quieres apoyarlo, puedes **donar voluntariamente** y, 
 | Logo personalizado | — | ✅ |
 | Avisos de donación | Sí | **Sin avisos** |
 | Corona en tu perfil y soporte prioritario | — | ✅ |
+| Match con tu alma gemela musical 💘 | Solo aviso de que te dieron match | **Dar y aceptar match** |
 
 ### Cómo donar
 
@@ -43,6 +44,14 @@ Desde la propia app, en el botón de donar, puedes elegir:
 - 🇨🇴 **Colombia**: Nequi
 
 Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administrador activa tu Premium tras revisar la donación. ¡Gracias por apoyar spotiSong! 💚
+
+## 🆕 Novedades
+
+- **Alma gemela con match privado 💘**: el nombre de tu alma gemela nunca se muestra sin permiso. Solo los usuarios Premium pueden dar match, una única vez y con aviso previo de que su nombre se mostrará si la otra persona acepta. Si eres gratis solo sabrás que alguien te dio match, sin ver quién, hasta ser Premium. Los nombres solo se revelan tras la aceptación de ambos, y nunca se expone el correo de nadie.
+- **Wrapped en historia animada**: resumen a pantalla completa que avanza solo o con toques, con tus minutos, canciones y artistas más escuchados.
+- **Donación en 3 pasos ligada a tu cuenta**: elige método (Ko-fi, PayPal, Bizum o Nequi), dona y confirma; tu solicitud Premium queda registrada sin duplicados.
+- **Anuncios al iniciar sesión**, soporte limpio con preguntas frecuentes y respuesta del administrador en la burbuja, y panel de administración exclusivo del superadministrador.
+- **Privacidad por usuario**: historial de búsqueda, notificaciones, idioma, colores y configuración son individuales por cuenta.
 
 ## 🛠️ Tecnología
 
@@ -73,5 +82,5 @@ La app queda en `http://localhost:3000`. El primer administrador se define con `
 
 Creado por **Alex Arteta Ibañez**.
 
-- LinkedIn: [Alex Arteta Ibañez](https://www.linkedin.com/in/alex-arteta-iba%C3%B1ez/) 
+- LinkedIn: [Alex Arteta Ibañez](https://es.linkedin.com/in/alex-arteta-iba%C3%B1ez)
 - Apoya el proyecto: [ko-fi.com/spotisong](https://ko-fi.com/spotisong)
