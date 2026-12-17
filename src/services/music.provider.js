@@ -8,7 +8,21 @@
 const Track = require('../models/Track');
 const AUDIUS = 'https://api.audius.co/v1';
 const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const APP = 'spotiSong';
+
+// YouTube bloquea IPs de centros de datos (Render, VPS) pidiendo iniciar
+// sesión ("auth_required"). Con cookies de una cuenta secundaria en
+// YT_COOKIES_B64 (archivo cookies.txt en base64) yt-dlp puede resolver.
+let cookiesPath = null;
+if (process.env.YT_COOKIES_B64) {
+  try {
+    cookiesPath = path.join(os.tmpdir(), 'spotisong-yt-cookies.txt');
+    fs.writeFileSync(cookiesPath, Buffer.from(process.env.YT_COOKIES_B64, 'base64'), { mode: 0o600 });
+  } catch (e) { cookiesPath = null; console.error('YT_COOKIES_B64 no válido:', e.message); }
+}
 let ytPromise = null;
 
 // youtubei.js es ESM: import dinámico y una única instancia reutilizada
@@ -121,7 +135,10 @@ function viaYtDlp(raw, quality = 'normal') {
         : quality === 'high' ? 'bestaudio/best'
         : 'bestaudio[abr<=128][ext=m4a]/bestaudio[ext=m4a]/bestaudio',
       '-j', '--no-playlist', '--no-warnings',
-      '--js-runtimes', 'node', `https://www.youtube.com/watch?v=${raw}`
+      '--js-runtimes', 'node',
+      '--extractor-args', 'youtube:player_client=android_vr,web_safari,default',
+      ...(cookiesPath ? ['--cookies', cookiesPath] : []),
+      `https://www.youtube.com/watch?v=${raw}`
     ], { timeout: 30000, maxBuffer: 20 * 1024 * 1024 }, (err, out, stderr) => {
       if (err) {
         return reject(new Error('yt-dlp no disponible: ' + (stderr || err.message).split('\n')[0]));

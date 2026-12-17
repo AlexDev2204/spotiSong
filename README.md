@@ -71,6 +71,8 @@ podman compose up -d --build
 
 La app queda en `http://localhost:3000`. El primer administrador se define con `SUPERADMIN_EMAIL` en el `.env` y accede al panel desde su perfil.
 
+En servidores en la nube (Render, VPS) YouTube puede bloquear la reproducción pidiendo iniciar sesión por venir de una IP de centro de datos. En ese caso define `YT_COOKIES_B64` con un `cookies.txt` de una cuenta secundaria de YouTube codificado en base64; `yt-dlp` lo usará para resolver el audio. No uses tu cuenta principal.
+
 ## 🔐 Seguridad
 
 - Contraseñas con scrypt y sal; tokens de sesión firmados.
