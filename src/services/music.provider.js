@@ -128,20 +128,46 @@ const CLIENTS = ['ANDROID_VR', 'IOS', 'TV', 'WEB_EMBEDDED', 'MWEB'];
 const urlCache = new Map(); // id -> { value, exp }
 const TTL = 20 * 60 * 1000; // 20 minutos de vida para las URLs firmadas
 
-function viaYtDlp(raw, quality = 'normal') {
+// Primero los clientes que yt-dlp mantiene por defecto para sesiones con
+// cookies; después alternativas actuales, siempre uno por uno para no
+// saturar instancias pequeñas como Render free.
+const YTDLP_CLIENTS = ['default', 'tv_samsung', 'web_embedded', 'web', 'visionos', 'android_vr'];
+
+let workingClient = null;
+async function viaYtDlp(raw, quality = 'normal') {
+  const order = workingClient
+    ? [workingClient, ...YTDLP_CLIENTS.filter(c => c !== workingClient)]
+    : YTDLP_CLIENTS;
+  let lastErr;
+  for (const client of order) {
+    try {
+      const r = await viaYtDlpClient(raw, quality, client);
+      workingClient = client;
+      return r;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+function viaYtDlpClient(raw, quality, client) {
   return new Promise((resolve, reject) => {
     execFile('yt-dlp', [
       '-f', quality === 'low' ? 'worstaudio[ext=m4a]/worstaudio'
         : quality === 'high' ? 'bestaudio/best'
         : 'bestaudio[abr<=128][ext=m4a]/bestaudio[ext=m4a]/bestaudio',
-      '-j', '--no-playlist', '--no-warnings',
+      '-j', '--no-playlist',
       '--js-runtimes', 'node',
-      '--extractor-args', 'youtube:player_client=android_vr,web_safari,default',
+      '--extractor-args', `youtube:player_client=${client}`,
       ...(cookiesPath ? ['--cookies', cookiesPath] : []),
       `https://www.youtube.com/watch?v=${raw}`
-    ], { timeout: 30000, maxBuffer: 20 * 1024 * 1024 }, (err, out, stderr) => {
+    ], { timeout: 15000, maxBuffer: 20 * 1024 * 1024 }, (err, out, stderr) => {
       if (err) {
-        return reject(new Error('yt-dlp no disponible: ' + (stderr || err.message).split('\n')[0]));
+        const lines = String(stderr || '').split('\n').map(s => s.trim()).filter(Boolean);
+        const detail = lines.find(s => s.startsWith('ERROR:'))
+          || lines.find(s => s.startsWith('WARNING:'))
+          || lines[lines.length - 1]
+          || err.message;
+        return reject(new Error(`yt-dlp (${client}) no disponible: ${detail}`));
       }
       try {
         const j = JSON.parse(out);

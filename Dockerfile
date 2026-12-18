@@ -1,10 +1,10 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
-# Dependencias del sistema para yt-dlp
+# Dependencias del sistema para yt-dlp. La variante [default] incluye los
+# scripts EJS que yt-dlp necesita para resolver los desafíos JS de YouTube;
+# esos scripts se ejecutan con Node 22 mediante --js-runtimes node.
 RUN apk add --no-cache python3 py3-pip ffmpeg curl bash \
-  && curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
-       -o /usr/local/bin/yt-dlp \
-  && chmod a+rx /usr/local/bin/yt-dlp
+  && python3 -m pip install --no-cache-dir --break-system-packages "yt-dlp[default]"
 
 WORKDIR /app
 

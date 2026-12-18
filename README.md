@@ -55,7 +55,7 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 
 ## 🛠️ Tecnología
 
-- **Backend**: Node.js 20 + Express 5 + Mongoose 9
+- **Backend**: Node.js 22 + Express 5 + Mongoose 9
 - **Base de datos**: MongoDB Atlas
 - **Frontend**: Vanilla JS (SPA/PWA), sin frameworks
 - **Fuentes de música**: YouTube Music (`youtubei.js` + `yt-dlp`) y Audius
@@ -71,7 +71,7 @@ podman compose up -d --build
 
 La app queda en `http://localhost:3000`. El primer administrador se define con `SUPERADMIN_EMAIL` en el `.env` y accede al panel desde su perfil.
 
-En servidores en la nube (Render, VPS) YouTube puede bloquear la reproducción pidiendo iniciar sesión por venir de una IP de centro de datos. En ese caso define `YT_COOKIES_B64` con un `cookies.txt` de una cuenta secundaria de YouTube codificado en base64; `yt-dlp` lo usará para resolver el audio. No uses tu cuenta principal.
+En servidores en la nube (Render, VPS) YouTube puede bloquear la reproducción pidiendo iniciar sesión por venir de una IP de centro de datos. En ese caso define `YT_COOKIES_B64` con un `cookies.txt` de una cuenta secundaria de YouTube codificado en base64; `yt-dlp` lo usará para resolver el audio. No uses tu cuenta principal. La imagen Docker usa Node 22 e instala `yt-dlp[default]`, que incluye los scripts EJS necesarios para resolver los desafíos JavaScript actuales de YouTube.
 
 ## 🔐 Seguridad
 
