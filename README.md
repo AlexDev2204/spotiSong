@@ -48,7 +48,7 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 ## 🆕 Novedades
 
 - **Caché automática en el dispositivo**: lo que escuchas más de 30 segundos se guarda en el móvil u ordenador (máximo 500 MB, borrando lo menos reciente) y la siguiente vez suena desde ahí, sin pedirlo a YouTube ni a Render. Se puede desactivar y vaciar en Configuración; las descargas Premium usan la misma caché y también se reproducen desde ella.
-- **YouTube más prudente en la nube**: proveedor PO token `bgutil` dentro del contenedor (solo `127.0.0.1`), pocos clientes por canción, una resolución cada vez, deduplicación de peticiones y pausa interna de 30-60 minutos tras un bloqueo o HTTP 429.
+- **YouTube más prudente en la nube**: proveedor PO token `bgutil` dentro del contenedor (solo `127.0.0.1`), espera de arranque con reintentos para no perder el PO token por una carrera al iniciar, pocos clientes por canción, una resolución cada vez, deduplicación de peticiones y pausa interna de 30-60 minutos tras un bloqueo o HTTP 429. Los logs nunca imprimen PO tokens, cookies ni URLs firmadas.
 - **Anuncios sin acoso**: como máximo un anuncio modal al día por cuenta; marcarlo leído no abre otro, cerrarlo lo pospone 24 horas y el resto queda en la campana.
 - **Administradores con reautenticación**: el rol ya no se cambia desde el listado; dentro de “Gestionar usuario” hay que confirmar y escribir la contraseña del superadministrador, verificada en el servidor.
 - **Móvil más intuitivo**: desliza desde el borde izquierdo para abrir el menú, toca fuera o desliza a la izquierda para cerrarlo; barra superior compatible con la isla dinámica de iPhone y sin zoom automático al tocar el buscador.

@@ -145,31 +145,100 @@ const withResolveSlot = task => {
 const POT_URL = String(process.env.YT_POT_PROVIDER_URL ||
   'http://127.0.0.1:4416').replace(/\/$/, '');
 const POT_ENABLED = process.env.YT_POT_ENABLED !== 'false';
-let potHealth = { ok: false, checkedAt: 0, version: '' };
-async function potAvailable() {
-  if (!POT_ENABLED) return false;
-  if (Date.now() - potHealth.checkedAt < 60 * 1000) return potHealth.ok;
-  try {
-    const r = await fetch(POT_URL + '/ping', {
-      signal: AbortSignal.timeout(1500)
-    });
-    const data = r.ok ? await r.json().catch(() => ({})) : {};
-    potHealth = { ok: r.ok, checkedAt: Date.now(),
-      version: String(data.version || '') };
-    if (r.ok) console.log('bgutil PO token disponible' +
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Nunca registrar tokens, cookies ni URLs firmadas en los logs.
+const redactLog = value => String(value || '')
+  .replace(/https?:\/\/[^\s"']+/gi, '[url redactada]')
+  .replace(/((?:poToken|integrityToken|token|cookie|authorization)["']?\s*[:=]\s*["']?)[^"',}\s]+/gi,
+    '$1[redactado]')
+  .replace(/--cookies\s+\S+/gi, '--cookies [redactado]')
+  .replace(/[A-Za-z0-9+/=_-]{40,}/g, '[redactado]');
+
+// bgutil arranca en paralelo con la app: al principio puede no escuchar
+// todavía. Un "false" solo se cachea 5 s (60 s si está sano) y durante el
+// primer minuto se espera con reintentos antes de elegir clientes, para
+// no caer en el orden sin PO token por una carrera de arranque.
+const POT_STARTUP_UNTIL = Date.now() + 60 * 1000;
+let potHealth = { ok: false, checkedAt: 0, version: '', logged: '' };
+let potProbe = null;
+
+function logPotState(ok) {
+  const state = ok ? 'ok' : 'down';
+  if (potHealth.logged === state) return;
+  potHealth.logged = state;
+  if (ok) {
+    console.log('bgutil disponible' +
       (potHealth.version ? ' v' + potHealth.version : '') + ' en ' + POT_URL);
-  } catch {
-    potHealth = { ok: false, checkedAt: Date.now(), version: '' };
+  } else {
+    console.error('bgutil no disponible en ' + POT_URL +
+      '; se seguirá sin PO token');
   }
-  return potHealth.ok;
+}
+
+async function probePotOnce(timeoutMs = 1500) {
+  if (potProbe) return potProbe;
+  potProbe = (async () => {
+    try {
+      const r = await fetch(POT_URL + '/ping', {
+        signal: AbortSignal.timeout(Math.max(250, timeoutMs))
+      });
+      const data = r.ok ? await r.json().catch(() => ({})) : {};
+      potHealth = { ...potHealth, ok: r.ok, checkedAt: Date.now(),
+        version: String(data.version || '') };
+    } catch {
+      potHealth = { ...potHealth, ok: false, checkedAt: Date.now(),
+        version: '' };
+    }
+    return potHealth.ok;
+  })().finally(() => { potProbe = null; });
+  return potProbe;
+}
+
+async function potAvailable(waitMs = 0) {
+  if (!POT_ENABLED) return false;
+  const deadline = Date.now() + Math.max(0, waitMs);
+  for (;;) {
+    const age = Date.now() - potHealth.checkedAt;
+    const freshFor = potHealth.ok ? 60 * 1000 : 5 * 1000;
+    if (potHealth.checkedAt && age < freshFor &&
+        (potHealth.ok || Date.now() >= deadline)) {
+      logPotState(potHealth.ok);
+      return potHealth.ok;
+    }
+    const remaining = deadline - Date.now();
+    const ok = await probePotOnce(
+      remaining > 0 ? Math.min(1500, remaining) : 1500);
+    if (ok || Date.now() >= deadline) {
+      logPotState(ok);
+      return ok;
+    }
+    await sleep(Math.min(500, Math.max(50, deadline - Date.now())));
+  }
 }
 
 // Versión al arrancar: imprescindible para diagnosticar cambios de YouTube.
-execFile('yt-dlp', ['--version'], { timeout: 5000 }, (err, out) => {
-  console.log(err ? 'yt-dlp no disponible al arrancar'
-    : 'yt-dlp ' + String(out).trim());
-});
-potAvailable().catch(() => {});
+// En instancias pequeñas puede tardar; se reintenta con timeout amplio y
+// un fallo aquí no significa que yt-dlp no funcione al reproducir.
+(function logYtDlpVersion(attempt = 1) {
+  execFile('yt-dlp', ['--version'], { timeout: 15000 }, (err, out) => {
+    if (!err) {
+      console.log('yt-dlp ' + String(out).trim());
+      return;
+    }
+    if (attempt < 3) {
+      setTimeout(() => logYtDlpVersion(attempt + 1), 2000).unref?.();
+      return;
+    }
+    console.error('yt-dlp --version no respondió tras 3 intentos ' +
+      '(code=' + (err.code ?? '—') + ', signal=' + (err.signal || '—') +
+      ', timeout=' + Boolean(err.killed) + '): ' +
+      redactLog(err.message).slice(0, 200) +
+      '; se seguirá intentando al reproducir');
+  });
+})();
+// Espera de arranque: bgutil puede tardar unos segundos en escuchar.
+potAvailable(20000).catch(() => {});
 
 const COOKIE_CLIENTS = new Set(['mweb', 'web_safari', 'web', 'web_music',
   'web_embedded', 'tv_samsung', 'tv', 'default']);
@@ -191,7 +260,11 @@ const openCircuit = reason => {
 };
 
 async function clientOrder() {
-  const pot = await potAvailable();
+  // Solo en el primer minuto se espera a bgutil; después una comprobación
+  // breve basta y no se retrasa cada canción si el proveedor está caído.
+  const waitMs = Math.max(0,
+    Math.min(10000, POT_STARTUP_UNTIL - Date.now()));
+  const pot = await potAvailable(waitMs);
   // Con PO token: clientes web compatibles con cookies. Sin él: clientes
   // que no dependen del token; android_vr no acepta cookies.
   const base = pot
@@ -235,11 +308,13 @@ function viaYtDlpClient(raw, quality, client, pot) {
   return new Promise((resolve, reject) => {
     const extractorArgs = ['youtube:player_client=' + client];
     if (pot) extractorArgs.push('youtubepot-bgutilhttp:base_url=' + POT_URL);
+    const startedAt = Date.now();
     execFile('yt-dlp', [
       '-f', quality === 'low' ? 'worstaudio[ext=m4a]/worstaudio'
         : quality === 'high' ? 'bestaudio/best'
         : 'bestaudio[abr<=128][ext=m4a]/bestaudio[ext=m4a]/bestaudio',
-      '-j', '--no-playlist', '--no-warnings',
+      // Sin --no-warnings: los WARNING suelen explicar el rechazo.
+      '-j', '--no-playlist',
       '--js-runtimes', 'node',
       '--extractor-args', extractorArgs.join(';'),
       ...(cookiesPath && COOKIE_CLIENTS.has(client)
@@ -249,12 +324,20 @@ function viaYtDlpClient(raw, quality, client, pot) {
       if (err) {
         const lines = String(stderr || '').split('\n')
           .map(x => x.trim()).filter(Boolean);
-        const detail = lines.find(x => x.startsWith('ERROR:')) ||
-          lines.find(x => /sign in|429|bot|login/i.test(x)) ||
-          lines[lines.length - 1] || err.message;
-        // Nunca registrar cookies ni tokens: solo cliente y causa resumida.
-        return reject(new Error('yt-dlp (' + client + ') no disponible: ' +
-          String(detail).slice(0, 300)));
+        const relevant = lines.filter(x =>
+          /^(ERROR|WARNING):/.test(x) ||
+          /sign in|429|bot|login|po token|player response/i.test(x));
+        const detail = (relevant.length ? relevant : lines.slice(-1))
+          .slice(0, 3).map(x => redactLog(x)).join(' | ') ||
+          'sin detalle en stderr';
+        // Nunca registrar el comando (lleva la ruta de cookies), tokens ni
+        // URLs firmadas: solo cliente, código/señal, duración y causa.
+        return reject(new Error('yt-dlp (' + client + ') falló ' +
+          '[code=' + (err.code ?? '—') +
+          ', signal=' + (err.signal || '—') +
+          ', timeout=' + Boolean(err.killed) +
+          ', ' + (Date.now() - startedAt) + ' ms]: ' +
+          detail.slice(0, 500)));
       }
       try {
         const j = JSON.parse(out);
@@ -315,7 +398,8 @@ async function resolveYouTube(id, raw, skip, quality) {
       }
     } catch (e) {
       lastErr = e;
-      console.error('youtubei.js (' + client + '): ' + e.message);
+      console.error('youtubei.js (' + client + '): ' +
+        redactLog(e.message).slice(0, 300));
       if (isBlockError(e.message)) {
         openCircuit('youtubei.js rechazado');
         throw blockedError();
@@ -341,6 +425,11 @@ exports.resolveStream = async (id, skip = [], quality = 'normal') => {
   return promise;
 };
 
+
+// Solo para tests locales con mocks (sin peticiones reales a YouTube).
+if (process.env.NODE_ENV === 'test') {
+  exports.__test = { redactLog, potAvailable, clientOrder };
+}
 
 // ==========================================
 // 4. TENDENCIAS Y FEED
