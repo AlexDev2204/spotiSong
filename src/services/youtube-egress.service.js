@@ -287,10 +287,10 @@ async function probeWarpOnce() {
           if (text.length > 4096) break;
         }
         warpHealth = { ...warpHealth,
-          ok: r.ok && /^warp=(on|plus)$/m.test(text), checkedAt: Date.now(),
+          ok: r.ok && /^warp=(on|plus)\r?$/m.test(text), checkedAt: Date.now(),
           // Solo el país de salida (loc=XX), nunca la IP completa:
           // sirve para diagnosticar restricciones geográficas.
-          loc: (text.match(/^loc=([A-Z]{2})$/m) || [])[1] || '' };
+          loc: (text.match(/^loc=([A-Z]{2})\r?$/m) || [])[1] || '' };
       } finally { clearTimeout(timer); }
     } catch {
       warpHealth = { ...warpHealth, ok: false, checkedAt: Date.now() };

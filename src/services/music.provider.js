@@ -284,34 +284,53 @@ async function viaYtDlp(raw, quality = 'normal', skipClients = []) {
   const { pot, clients: ordered } = await clientOrder();
   const clients = ordered.filter(c => !skipClients.includes(c));
   if (!clients.length) throw new Error('yt-dlp: clientes ya probados');
-  console.log('YouTube egress: ' + egress.label + ' · clientes ' + clients.join(','));
+  console.log('YouTube egress: ' + egress.label + ' · clientes ' + clients.join(',') +
+    ' · cookies ' + (cookiesPath ? 'sí' : 'no'));
   let lastErr;
   let blockCount = 0;
   let unavailableCount = 0;
+  let triedWithoutCookies = !cookiesPath;
   for (const client of clients) {
-    try {
-      const result = await viaYtDlpClient(raw, quality, client, pot, egress);
-      workingClient = client;
-      console.log('yt-dlp (' + client + ') ok vía ' + egress.label + (pot ? ' con PO token' : ''));
-      return result;
-    } catch (e) {
-      lastErr = e;
-      console.error(e.message);
-      if (/429|too many requests/i.test(e.message)) {
-        openCircuit('HTTP 429');
-        throw blockedError();
+    // Una cuenta de cookies marcada o de otra región puede provocar
+    // "Video unavailable" en todo: si pasa con cookies, se reintenta
+    // una sola vez sin cookies antes de dar la canción por perdida.
+    const attempts = [{ client, useCookies: true }];
+    for (const attempt of attempts) {
+      try {
+        const result = await viaYtDlpClient(raw, quality, attempt.client,
+          pot, egress, attempt.useCookies);
+        workingClient = attempt.client;
+        console.log('yt-dlp (' + attempt.client + ') ok vía ' + egress.label +
+          (pot ? ' con PO token' : '') +
+          (attempt.useCookies && cookiesPath ? ' con cookies' : ' sin cookies'));
+        return result;
+      } catch (e) {
+        lastErr = e;
+        console.error(e.message);
+        if (/429|too many requests/i.test(e.message)) {
+          openCircuit('HTTP 429');
+          throw blockedError();
+        }
+        if (isBlockError(e.message)) blockCount++;
+        const unavailable =
+          /video unavailable|this video is not available/i.test(e.message);
+        if (unavailable) unavailableCount++;
+        if (unavailable && attempt.useCookies && cookiesPath &&
+            !triedWithoutCookies) {
+          triedWithoutCookies = true;
+          console.log('yt-dlp: reintento único sin cookies ' +
+            '(la cuenta de cookies puede estar marcada o ser de otra región)');
+          attempts.push({ client: 'mweb', useCookies: false });
+          continue;
+        }
+        // Dos rechazos de sesión/IP bastan: seguir probando empeora el bloqueo.
+        if (blockCount >= 2) break;
+        // "Video unavailable" repetido con la misma salida suele ser
+        // restricción geográfica: más clientes no lo arreglan.
+        if (unavailableCount >= 2) break;
       }
-      if (isBlockError(e.message)) blockCount++;
-      if (/video unavailable|this video is not available/i.test(e.message)) {
-        unavailableCount++;
-      }
-      // Dos rechazos de sesión/IP bastan: seguir probando empeora el bloqueo.
-      if (blockCount >= 2) break;
-      // "Video unavailable" en dos clientes con la misma salida/cuenta
-      // suele ser restricción geográfica o de la cuenta: el tercer
-      // cliente no lo arregla y solo multiplica peticiones.
-      if (unavailableCount >= 2) break;
     }
+    if (blockCount >= 2 || unavailableCount >= 2) break;
   }
   if (blockCount) {
     openCircuit('rechazo de sesión/IP');
@@ -320,7 +339,7 @@ async function viaYtDlp(raw, quality = 'normal', skipClients = []) {
   throw lastErr || new Error('yt-dlp no pudo resolver la canción');
 }
 
-function viaYtDlpClient(raw, quality, client, pot, egress) {
+function viaYtDlpClient(raw, quality, client, pot, egress, useCookies = true) {
   return new Promise((resolve, reject) => {
     const extractorArgs = ['youtube:player_client=' + client];
     if (pot) extractorArgs.push('youtubepot-bgutilhttp:base_url=' + POT_URL);
@@ -339,7 +358,7 @@ function viaYtDlpClient(raw, quality, client, pot, egress) {
       '--js-runtimes', 'node',
       ...(egress?.ytDlpProxy ? ['--proxy', egress.ytDlpProxy] : []),
       '--extractor-args', extractorArgs.join(';'),
-      ...(cookiesPath && COOKIE_CLIENTS.has(client)
+      ...(useCookies && cookiesPath && COOKIE_CLIENTS.has(client)
         ? ['--cookies', cookiesPath] : []),
       'https://www.youtube.com/watch?v=' + raw
     ], { timeout: 20000, maxBuffer: 20 * 1024 * 1024 }, (err, out, stderr) => {
