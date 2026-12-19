@@ -287,6 +287,7 @@ async function viaYtDlp(raw, quality = 'normal', skipClients = []) {
   console.log('YouTube egress: ' + egress.label + ' · clientes ' + clients.join(','));
   let lastErr;
   let blockCount = 0;
+  let unavailableCount = 0;
   for (const client of clients) {
     try {
       const result = await viaYtDlpClient(raw, quality, client, pot, egress);
@@ -301,8 +302,15 @@ async function viaYtDlp(raw, quality = 'normal', skipClients = []) {
         throw blockedError();
       }
       if (isBlockError(e.message)) blockCount++;
+      if (/video unavailable|this video is not available/i.test(e.message)) {
+        unavailableCount++;
+      }
       // Dos rechazos de sesión/IP bastan: seguir probando empeora el bloqueo.
       if (blockCount >= 2) break;
+      // "Video unavailable" en dos clientes con la misma salida/cuenta
+      // suele ser restricción geográfica o de la cuenta: el tercer
+      // cliente no lo arregla y solo multiplica peticiones.
+      if (unavailableCount >= 2) break;
     }
   }
   if (blockCount) {
@@ -412,7 +420,11 @@ async function resolveYouTube(id, raw, skip, quality) {
   if (egressMode !== 'direct' || egressService.warpEnabled() ||
       process.env.YT_PROXY_URL) {
     const error = lastErr || new Error('No se encontró un formato de audio válido');
-    negativeCache.set(cacheKey, { error, exp: Date.now() + 60 * 1000 });
+    // "Video unavailable" no se arregla en un minuto (geografía/cuenta):
+    // caché negativa más larga para no repetir 2-3 peticiones por intento.
+    const negativeMs = /video unavailable|this video is not available/i
+      .test(error.message) ? 10 * 60 * 1000 : 60 * 1000;
+    negativeCache.set(cacheKey, { error, exp: Date.now() + negativeMs });
     throw error;
   }
   // Plan B acotado solo para fallos no relacionados con bloqueo de IP/sesión.

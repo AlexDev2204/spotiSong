@@ -45,34 +45,9 @@ filter_pot_output() {
   done
 }
 
-if [ "${YT_POT_ENABLED:-true}" != "false" ] && [ -f /opt/bgutil/build/main.js ]; then
-  POT_FIFO="/tmp/spotisong-bgutil.$$.fifo"
-  rm -f "$POT_FIFO"
-  if mkfifo "$POT_FIFO" 2>/dev/null; then
-    filter_pot_output < "$POT_FIFO" &
-    FILTER_PID=$!
-    node /opt/bgutil/build/main.js \
-      --host 127.0.0.1 --port "${YT_POT_PORT:-4416}" \
-      > "$POT_FIFO" 2>&1 &
-    POT_PID=$!
-  else
-    # Sin FIFO no se arriesga filtrar tokens: se descarta la salida de
-    # bgutil y la app diagnostica su salud por /ping.
-    echo "bgutil: no se pudo crear el filtro de logs; salida suprimida" >&2
-    node /opt/bgutil/build/main.js \
-      --host 127.0.0.1 --port "${YT_POT_PORT:-4416}" \
-      > /dev/null 2>&1 &
-    POT_PID=$!
-  fi
-  echo "bgutil PO token arrancando en 127.0.0.1:${YT_POT_PORT:-4416}"
-else
-  echo "bgutil PO token desactivado o no instalado"
-fi
-
-
-# --- WARP userspace para YouTube (wgcf + wireproxy, solo loopback) ---
-# Identidad efímera en /tmp con permisos 700/600; nunca en repo ni imagen.
-# Supervisor en segundo plano: si WARP falla, spotiSong/radios/Audius siguen.
+# El PO token debe generarse desde la misma salida que usará yt-dlp:
+# si bgutil sale por la IP de Render y yt-dlp por WARP/proxy, YouTube
+# puede rechazar el token con un genérico "Video unavailable".
 warp_wanted() {
   [ -n "${YT_PROXY_URL:-}" ] && return 1
   case "$(printf '%s' "${YT_WARP_ENABLED:-}" | tr '[:upper:]' '[:lower:]')" in
@@ -82,6 +57,63 @@ warp_wanted() {
   [ -n "${RENDER:-}" ] || [ -n "${RENDER_SERVICE_ID:-}" ] || [ "${NODE_ENV:-}" = "production" ]
 }
 
+pot_proxy_url() {
+  case "${YT_PROXY_URL:-}" in
+    http://*|https://*) printf '%s' "$YT_PROXY_URL" ;;
+    socks5://*) printf '' ;; # Node no usa SOCKS5 vía variables de entorno
+    *)
+      if warp_wanted; then
+        printf 'http://127.0.0.1:%s' "${YT_WARP_HTTP_PORT:-25345}"
+      fi
+      ;;
+  esac
+}
+
+start_pot() {
+  POT_PROXY="$(pot_proxy_url)"
+  if [ -n "$POT_PROXY" ]; then
+    # NODE_USE_ENV_PROXY (Node >= 22.21) enruta fetch/http de bgutil por
+    # la misma salida WARP/proxy que yt-dlp. La URL nunca se imprime.
+    NODE_USE_ENV_PROXY=1 \
+    HTTP_PROXY="$POT_PROXY" HTTPS_PROXY="$POT_PROXY" \
+    http_proxy="$POT_PROXY" https_proxy="$POT_PROXY" \
+    NO_PROXY="127.0.0.1,localhost" no_proxy="127.0.0.1,localhost" \
+      node /opt/bgutil/build/main.js \
+        --host 127.0.0.1 --port "${YT_POT_PORT:-4416}"
+  else
+    node /opt/bgutil/build/main.js \
+      --host 127.0.0.1 --port "${YT_POT_PORT:-4416}"
+  fi
+}
+
+if [ "${YT_POT_ENABLED:-true}" != "false" ] && [ -f /opt/bgutil/build/main.js ]; then
+  POT_FIFO="/tmp/spotisong-bgutil.$$.fifo"
+  rm -f "$POT_FIFO"
+  if mkfifo "$POT_FIFO" 2>/dev/null; then
+    filter_pot_output < "$POT_FIFO" &
+    FILTER_PID=$!
+    start_pot > "$POT_FIFO" 2>&1 &
+    POT_PID=$!
+  else
+    # Sin FIFO no se arriesga filtrar tokens: se descarta la salida de
+    # bgutil y la app diagnostica su salud por /ping.
+    echo "bgutil: no se pudo crear el filtro de logs; salida suprimida" >&2
+    start_pot > /dev/null 2>&1 &
+    POT_PID=$!
+  fi
+  if [ -n "$(pot_proxy_url)" ]; then
+    echo "bgutil PO token arrancando en 127.0.0.1:${YT_POT_PORT:-4416} (misma salida que yt-dlp)"
+  else
+    echo "bgutil PO token arrancando en 127.0.0.1:${YT_POT_PORT:-4416}"
+  fi
+else
+  echo "bgutil PO token desactivado o no instalado"
+fi
+
+
+# --- WARP userspace para YouTube (wgcf + wireproxy, solo loopback) ---
+# Identidad efímera en /tmp con permisos 700/600; nunca en repo ni imagen.
+# Supervisor en segundo plano: si WARP falla, spotiSong/radios/Audius siguen.
 warp_supervisor() {
   wpid=''
   trap '[ -n "$wpid" ] && kill "$wpid" 2>/dev/null; exit 0' TERM INT

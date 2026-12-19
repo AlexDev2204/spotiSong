@@ -268,7 +268,7 @@ async function fetchViaProxy(url, { headers = {}, signal, proxyUrl } = {}, redir
 }
 
 // ---------- Salud WARP y selección -----------------------------------------
-let warpHealth = { ok: false, checkedAt: 0, logged: '' };
+let warpHealth = { ok: false, checkedAt: 0, logged: '', loc: '' };
 let warpProbe = null;
 async function probeWarpOnce() {
   if (warpProbe) return warpProbe;
@@ -287,16 +287,20 @@ async function probeWarpOnce() {
           if (text.length > 4096) break;
         }
         warpHealth = { ...warpHealth,
-          ok: r.ok && /^warp=(on|plus)$/m.test(text), checkedAt: Date.now() };
+          ok: r.ok && /^warp=(on|plus)$/m.test(text), checkedAt: Date.now(),
+          // Solo el país de salida (loc=XX), nunca la IP completa:
+          // sirve para diagnosticar restricciones geográficas.
+          loc: (text.match(/^loc=([A-Z]{2})$/m) || [])[1] || '' };
       } finally { clearTimeout(timer); }
     } catch {
       warpHealth = { ...warpHealth, ok: false, checkedAt: Date.now() };
     }
-    const state = warpHealth.ok ? 'ok' : 'down';
+    const state = warpHealth.ok ? 'ok:' + warpHealth.loc : 'down';
     if (warpHealth.logged !== state) {
       warpHealth.logged = state;
       console.log(warpHealth.ok
-        ? 'YouTube egress: warp/disponible (yt-dlp y stream por WARP)'
+        ? 'YouTube egress: warp/disponible (yt-dlp, PO token y stream por WARP' +
+          (warpHealth.loc ? ', salida ' + warpHealth.loc : '') + ')'
         : 'YouTube egress: warp/no disponible todavía');
     }
     return warpHealth.ok;
