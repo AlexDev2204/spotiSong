@@ -43,22 +43,24 @@ router.get('/stream/:id', requireAuth, async (req, res) => {
     // yt-dlp -> clientes de youtubei.js (ANDROID_VR, IOS, ...) como plan B
     for (let attempt = 0; attempt < 2; attempt++) {
       const quality = ['low', 'normal', 'high'].includes(req.query.q) ? req.query.q : 'normal';
-      const { url, mime, client, headers } = await provider.resolveStream(id, tried, quality);
+      const resolved = await provider.resolveStream(id, tried, quality);
+      const { url, mime, client, headers, egress } = resolved;
       if (client) tried.push(client);
 
-      const up = await fetch(url, {
+      // Misma salida que resolvió la URL firmada (WARP/proxy/directo).
+      const up = await provider.fetchResolvedStream(resolved, {
         signal: ctrl.signal,
         headers: {
           ...(headers || { 'User-Agent': UA[client] || BROWSER_UA }),
           Range: req.headers.range || 'bytes=0-'
         }
       });
-      console.log(`stream ${id} [${client || 'audius'}] -> ${up.status} ${up.headers.get('content-type')}`);
+      console.log(`stream ${id} [${client || 'audius'} vía ${egress?.label || 'directo'}] -> ${up.status} ${up.headers.get('content-type')}`);
 
       if (!up.ok && up.status !== 206) {
-        up.body?.cancel().catch(() => {});
+        try { up.body?.cancel?.().catch?.(() => {}); up.body?.destroy?.(); } catch {}
         // URL caducada o bloqueada: olvidarla y probar otro método (solo YouTube)
-        if (client && [403, 404, 410].includes(up.status)) { provider.forget(id); continue; }
+        if (client && [403, 404, 410].includes(up.status)) { provider.forget(id); const i=tried.indexOf(client); if(i>=0) tried.splice(i,1); continue; }
         return res.status(502).json({ error: 'El origen respondió ' + up.status });
       }
 
@@ -69,7 +71,7 @@ router.get('/stream/:id', requireAuth, async (req, res) => {
         if (up.headers.get(h)) res.set(h, up.headers.get(h));
       if (!up.headers.get('accept-ranges')) res.set('Accept-Ranges', 'bytes');
 
-      const body = Readable.fromWeb(up.body);
+      const body = typeof up.body?.pipe === 'function' ? up.body : Readable.fromWeb(up.body);
       body.on('error', () => res.end());
       return body.pipe(res);
     }
@@ -78,10 +80,10 @@ router.get('/stream/:id', requireAuth, async (req, res) => {
     if (e.name === 'AbortError') return;            // cliente cerró la conexión
     console.error('stream error:', e.message);
     if (!res.headersSent) {
-      const blocked = e.code === 'YOUTUBE_BLOCKED';
+      const blocked = e.code === 'YOUTUBE_BLOCKED' || e.code === 'YOUTUBE_EGRESS_UNAVAILABLE';
       res.status(blocked ? 503 : 502).json({
         error: blocked
-          ? 'YouTube está limitando temporalmente la reproducción. Prueba una canción guardada o Audius.'
+          ? e.code === 'YOUTUBE_EGRESS_UNAVAILABLE' ? 'La salida segura para YouTube aún no está lista. Prueba en unos segundos, una canción guardada o Audius.' : 'YouTube está limitando temporalmente la reproducción. Prueba una canción guardada o Audius.'
           : 'No se pudo reproducir',
         retryAfterSeconds: e.retryAfterSeconds || undefined
       });

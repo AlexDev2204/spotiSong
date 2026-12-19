@@ -12,6 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const APP = 'spotiSong';
+const egressService = require('./youtube-egress.service');
 
 // YouTube bloquea IPs de centros de datos (Render, VPS) pidiendo iniciar
 // sesión ("auth_required"). Con cookies de una cuenta secundaria en
@@ -153,6 +154,8 @@ const redactLog = value => String(value || '')
   .replace(/((?:poToken|integrityToken|token|cookie|authorization)["']?\s*[:=]\s*["']?)[^"',}\s]+/gi,
     '$1[redactado]')
   .replace(/--cookies\s+\S+/gi, '--cookies [redactado]')
+  .replace(/--proxy\s+\S+/gi, '--proxy [redactado]')
+  .replace(/(socks5h?|https?):\/\/[^@\s"']+@/gi, '$1://[redactado]@')
   .replace(/[A-Za-z0-9+/=_-]{40,}/g, '[redactado]');
 
 // bgutil arranca en paralelo con la app: al principio puede no escuchar
@@ -275,15 +278,20 @@ async function clientOrder() {
   return { pot, clients: order.slice(0, 3) };
 }
 
-async function viaYtDlp(raw, quality = 'normal') {
-  const { pot, clients } = await clientOrder();
+async function viaYtDlp(raw, quality = 'normal', skipClients = []) {
+  const waitMs = Math.max(0, Math.min(15000, POT_STARTUP_UNTIL + 30000 - Date.now()));
+  const egress = await egressService.getEgress({ waitMs });
+  const { pot, clients: ordered } = await clientOrder();
+  const clients = ordered.filter(c => !skipClients.includes(c));
+  if (!clients.length) throw new Error('yt-dlp: clientes ya probados');
+  console.log('YouTube egress: ' + egress.label + ' · clientes ' + clients.join(','));
   let lastErr;
   let blockCount = 0;
   for (const client of clients) {
     try {
-      const result = await viaYtDlpClient(raw, quality, client, pot);
+      const result = await viaYtDlpClient(raw, quality, client, pot, egress);
       workingClient = client;
-      console.log('yt-dlp (' + client + ') ok' + (pot ? ' con PO token' : ''));
+      console.log('yt-dlp (' + client + ') ok vía ' + egress.label + (pot ? ' con PO token' : ''));
       return result;
     } catch (e) {
       lastErr = e;
@@ -304,7 +312,7 @@ async function viaYtDlp(raw, quality = 'normal') {
   throw lastErr || new Error('yt-dlp no pudo resolver la canción');
 }
 
-function viaYtDlpClient(raw, quality, client, pot) {
+function viaYtDlpClient(raw, quality, client, pot, egress) {
   return new Promise((resolve, reject) => {
     const extractorArgs = ['youtube:player_client=' + client];
     if (pot) extractorArgs.push('youtubepot-bgutilhttp:base_url=' + POT_URL);
@@ -314,8 +322,14 @@ function viaYtDlpClient(raw, quality, client, pot) {
         : quality === 'high' ? 'bestaudio/best'
         : 'bestaudio[abr<=128][ext=m4a]/bestaudio[ext=m4a]/bestaudio',
       // Sin --no-warnings: los WARNING suelen explicar el rechazo.
+      // Sin reintentos internos: ante un 429, yt-dlp reintentaba hasta
+      // agotar el timeout (20 s) multiplicando peticiones contra una IP
+      // ya limitada. Un intento por cliente y el circuito hace el resto.
       '-j', '--no-playlist',
+      '--retries', '0', '--extractor-retries', '0', '--fragment-retries', '0',
+      '--socket-timeout', '10',
       '--js-runtimes', 'node',
+      ...(egress?.ytDlpProxy ? ['--proxy', egress.ytDlpProxy] : []),
       '--extractor-args', extractorArgs.join(';'),
       ...(cookiesPath && COOKIE_CLIENTS.has(client)
         ? ['--cookies', cookiesPath] : []),
@@ -344,7 +358,7 @@ function viaYtDlpClient(raw, quality, client, pot) {
         if (!j.url) throw new Error('sin URL de audio');
         const headers = { ...(j.http_headers || {}) };
         delete headers['Accept-Encoding'];
-        resolve({ url: j.url, client: 'yt-dlp:' + client, headers,
+        resolve({ url: j.url, client: 'yt-dlp:' + client, headers, egress,
           mime: j.ext === 'webm' ? 'audio/webm' : 'audio/mp4' });
       } catch (e) {
         reject(new Error('yt-dlp (' + client + ') respuesta no válida: ' +
@@ -353,6 +367,9 @@ function viaYtDlpClient(raw, quality, client, pot) {
     });
   });
 }
+
+exports.fetchResolvedStream = (resolved, options) =>
+  egressService.fetchResolved(resolved, options);
 
 exports.forget = id => {
   for (const k of urlCache.keys()) if (k.startsWith(id + ':')) urlCache.delete(k);
@@ -369,18 +386,35 @@ async function resolveYouTube(id, raw, skip, quality) {
   if (negative && negative.exp > Date.now()) throw negative.error;
 
   let lastErr;
-  if (!skip.some(x => x.startsWith('yt-dlp'))) {
+  const skipYtClients = skip.filter(x => x.startsWith('yt-dlp:'))
+    .map(x => x.slice('yt-dlp:'.length));
+  let egressMode = 'direct';
+  try {
     try {
-      const value = await withResolveSlot(() => viaYtDlp(raw, quality));
+      const value = await withResolveSlot(() => viaYtDlp(raw, quality, skipYtClients));
+      egressMode = value.egress?.mode || 'direct';
       urlCache.set(cacheKey, { value, exp: Date.now() + TTL });
       negativeCache.delete(cacheKey);
       return value;
     } catch (e) {
       lastErr = e;
-      if (e.code === 'YOUTUBE_BLOCKED') throw e; // sin fallback que golpee más
+      if (e.code === 'YOUTUBE_BLOCKED' ||
+          e.code === 'YOUTUBE_EGRESS_UNAVAILABLE') throw e;
     }
+  } catch (e) {
+    if (e.code === 'YOUTUBE_BLOCKED' ||
+        e.code === 'YOUTUBE_EGRESS_UNAVAILABLE') throw e;
+    lastErr = e;
   }
 
+  // Con WARP/proxy, youtubei.js directo saldría por la IP bloqueada y
+  // renovaría el 429: solo es plan B en modo directo.
+  if (egressMode !== 'direct' || egressService.warpEnabled() ||
+      process.env.YT_PROXY_URL) {
+    const error = lastErr || new Error('No se encontró un formato de audio válido');
+    negativeCache.set(cacheKey, { error, exp: Date.now() + 60 * 1000 });
+    throw error;
+  }
   // Plan B acotado solo para fallos no relacionados con bloqueo de IP/sesión.
   const yt = await getYT();
   for (const client of ['ANDROID_VR', 'WEB_EMBEDDED']) {
@@ -391,7 +425,7 @@ async function resolveYouTube(id, raw, skip, quality) {
         format: 'mp4', client
       });
       if (typeof fmt.url === 'string' && fmt.url.startsWith('http')) {
-        const value = { url: fmt.url, client,
+        const value = { url: fmt.url, client, egress: egressService.directEgress(),
           mime: (fmt.mime_type || 'audio/mp4').split(';')[0] };
         urlCache.set(cacheKey, { value, exp: Date.now() + TTL });
         return value;
@@ -428,7 +462,7 @@ exports.resolveStream = async (id, skip = [], quality = 'normal') => {
 
 // Solo para tests locales con mocks (sin peticiones reales a YouTube).
 if (process.env.NODE_ENV === 'test') {
-  exports.__test = { redactLog, potAvailable, clientOrder };
+  exports.__test = { redactLog, potAvailable, clientOrder, egressService };
 }
 
 // ==========================================
