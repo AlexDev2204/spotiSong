@@ -41,7 +41,7 @@ router.get('/stream/:id', requireAuth, async (req, res) => {
   const tried = [];
   try {
     // yt-dlp -> clientes de youtubei.js (ANDROID_VR, IOS, ...) como plan B
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       const quality = ['low', 'normal', 'high'].includes(req.query.q) ? req.query.q : 'normal';
       const { url, mime, client, headers } = await provider.resolveStream(id, tried, quality);
       if (client) tried.push(client);
@@ -77,7 +77,15 @@ router.get('/stream/:id', requireAuth, async (req, res) => {
   } catch (e) {
     if (e.name === 'AbortError') return;            // cliente cerró la conexión
     console.error('stream error:', e.message);
-    if (!res.headersSent) res.status(502).json({ error: 'No se pudo reproducir' });
+    if (!res.headersSent) {
+      const blocked = e.code === 'YOUTUBE_BLOCKED';
+      res.status(blocked ? 503 : 502).json({
+        error: blocked
+          ? 'YouTube está limitando temporalmente la reproducción. Prueba una canción guardada o Audius.'
+          : 'No se pudo reproducir',
+        retryAfterSeconds: e.retryAfterSeconds || undefined
+      });
+    }
   }
 });
 
@@ -426,11 +434,78 @@ router.get('/radio', requireAuth, async (req, res) => {
   }
 });
 
+// Anuncios prudentes: el estado vive en la cuenta. Como máximo un modal
+// cada 24 h; el resto queda en la campana sin interrumpir.
+const announcementView = a => ({ id: String(a._id), title: a.title,
+  text: a.text, createdAt: a.createdAt });
+
 router.get('/announcements', requireAuth, async (req, res) => {
-  const list = await Announcement.find({ active: true })
-    .sort({ createdAt: -1 }).limit(5).lean();
-  res.json(list.map(a => ({ id: a._id, title: a.title, text: a.text,
-    createdAt: a.createdAt })));
+  const [list, user] = await Promise.all([
+    Announcement.find({ active: true }).sort({ createdAt: -1 }).limit(10).lean(),
+    User.findById(req.uid).select('announcementState').lean()
+  ]);
+  const state = user?.announcementState || {};
+  const read = new Set((state.read || []).map(String));
+  const announcements = list.map(a => ({ ...announcementView(a),
+    read: read.has(String(a._id)) }));
+  const now = Date.now();
+  const canShowModal = (!state.snoozedUntil ||
+      new Date(state.snoozedUntil).getTime() <= now) &&
+    (!state.lastModalAt ||
+      new Date(state.lastModalAt).getTime() <= now - 24 * 60 * 60 * 1000);
+  res.json({
+    announcements,
+    modal: canShowModal ? announcements.find(a => !a.read) || null : null,
+    unread: announcements.filter(a => !a.read).length
+  });
+});
+
+// Migración única desde el antiguo localStorage del navegador.
+router.post('/announcements/migrate', requireAuth, async (req, res) => {
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : [])
+    .map(String).filter(id => /^[a-f0-9]{24}$/i.test(id)))].slice(0, 50);
+  if (!ids.length) return res.json({ ok: true, migrated: 0 });
+  const existing = await Announcement.find({ _id: { $in: ids } })
+    .select('_id').lean();
+  if (existing.length) {
+    await User.updateOne({ _id: req.uid }, {
+      $addToSet: { 'announcementState.read': { $each: existing.map(a => a._id) } }
+    });
+  }
+  res.json({ ok: true, migrated: existing.length });
+});
+
+router.post('/announcements/:id/shown', requireAuth, async (req, res) => {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) {
+    return res.status(400).json({ error: 'Anuncio no válido' });
+  }
+  const exists = await Announcement.exists({ _id: req.params.id, active: true });
+  if (!exists) return res.status(404).json({ error: 'Anuncio no encontrado' });
+  await User.updateOne({ _id: req.uid },
+    { $set: { 'announcementState.lastModalAt': new Date() } });
+  res.json({ ok: true });
+});
+
+router.post('/announcements/:id/read', requireAuth, async (req, res) => {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) {
+    return res.status(400).json({ error: 'Anuncio no válido' });
+  }
+  const exists = await Announcement.exists({ _id: req.params.id });
+  if (!exists) return res.status(404).json({ error: 'Anuncio no encontrado' });
+  await User.updateOne({ _id: req.uid }, {
+    $addToSet: { 'announcementState.read': req.params.id },
+    $set: { 'announcementState.lastModalAt': new Date() }
+  });
+  res.json({ ok: true });
+});
+
+router.post('/announcements/snooze', requireAuth, async (req, res) => {
+  const until = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await User.updateOne({ _id: req.uid }, { $set: {
+    'announcementState.snoozedUntil': until,
+    'announcementState.lastModalAt': new Date()
+  } });
+  res.json({ ok: true, snoozedUntil: until });
 });
 
 module.exports = router;

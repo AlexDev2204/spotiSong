@@ -69,6 +69,7 @@ module.exports = model('User', new Schema({
     crossfadeSeconds: { type: Number, default: 4, min: 0, max: 12 },
     audioQuality: { type: String, enum: ['low', 'normal', 'high'], default: 'normal' },
     downloadQuality: { type: String, enum: ['normal', 'high'], default: 'normal' },
+    autoAudioCache: { type: Boolean, default: true },
     showActivity: { type: Boolean, default: true },
     privateSession: { type: Boolean, default: false },
     notifyDonations: { type: Boolean, default: true },
@@ -79,6 +80,11 @@ module.exports = model('User', new Schema({
     themeColor: { type: String, default: '#1ed760' },
     themeMode: { type: String, enum: ['dark', 'midnight', 'warm', 'light'], default: 'dark' },
     logo: { type: String, default: '' }
+  },
+  announcementState: {
+    read: { type: [{ type: Schema.Types.ObjectId, ref: 'Announcement' }], default: [] },
+    lastModalAt: { type: Date, default: null },
+    snoozedUntil: { type: Date, default: null }
   },
   resetTokenHash: { type: String, default: '' },
   resetTokenExpires: { type: Date, default: null },

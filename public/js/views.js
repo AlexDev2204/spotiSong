@@ -936,9 +936,10 @@ const Views = {
         if (await cache.match(key)) { done++; continue; }
         try {
           const res = await fetch('/api/music/stream/' +
-            encodeURIComponent(track.id) + '?token=' + State.token +
+            encodeURIComponent(track.id) + '?token=' +
+            encodeURIComponent(State.token || '') +
             '&q=' + (State.user.settings?.downloadQuality || 'normal'));
-          if (res.ok) { await cache.put(key, res); done++; }
+          if (res.ok && await AudioCache.put(track, res, 'premium')) done++;
         } catch { /* sigue con la siguiente */ }
       }
       toast('⬇️ ' + done + '/' + data.tracks.length +
@@ -1324,6 +1325,7 @@ const Views = {
     bindSwitch('#set-notify-contests', 'notifyContests');
     bindSwitch('#set-notify-support', 'notifySupport');
     bindSwitch('#set-notify-donations', 'notifyDonations');
+    bindSwitch('#set-auto-cache', 'autoAudioCache');
 
     const crossfade = $q(root, '#set-crossfade');
     crossfade.value = cfg.crossfadeSeconds ?? 4;
@@ -1432,24 +1434,26 @@ const Views = {
 
     const paintDownloads = async () => {
       try {
-        const cache = await caches.open('offline-audio');
-        const keys = await cache.keys();
-        const estimate = navigator.storage?.estimate
-          ? await navigator.storage.estimate() : null;
+        const stats = await AudioCache.stats();
         $q(root, '#downloads-info').textContent =
-          keys.length + ' canción(es) descargada(s) para escuchar sin conexión' +
-          (estimate?.usage
-            ? ' · ' + (estimate.usage / 1048576).toFixed(1) + ' MB usados en total'
-            : '');
+          stats.count + ' canción(es) en este dispositivo · ' +
+          (stats.bytes / 1048576).toFixed(1) + ' MB de 500 MB · ' +
+          stats.autoCount + ' automática(s), ' +
+          (stats.count - stats.autoCount) + ' descarga(s) Premium';
       } catch {
         $q(root, '#downloads-info').textContent =
-          'Las descargas no están disponibles en este navegador.';
+          'La caché no está disponible en este navegador.';
       }
     };
     paintDownloads();
+    $q(root, '#cache-clear-auto').onclick = async () => {
+      await AudioCache.clear('auto');
+      toast('Caché automática vaciada');
+      paintDownloads();
+    };
     $q(root, '#downloads-clear').onclick = async () => {
-      await caches.delete('offline-audio');
-      toast('Descargas eliminadas');
+      await AudioCache.clear();
+      toast('Caché y descargas eliminadas');
       paintDownloads();
     };
 
@@ -1551,42 +1555,102 @@ const Views = {
         row.append(info);
         if (isSuper && u.role !== 'superadmin') {
           const actions = el('div', 'admin-actions');
-          const roleBtn = el('button', 'btn ghost detail-btn',
-            u.role === 'admin' ? 'Quitar admin' : 'Hacer admin');
-          roleBtn.type = 'button';
-          roleBtn.onclick = async () => {
-            await api('/admin/users/' + u.id, { method: 'PATCH',
-              body: { role: u.role === 'admin' ? 'user' : 'admin' } });
-            toast('Rol actualizado'); loadUsuarios();
+          const manageBtn = el('button', 'btn ghost detail-btn',
+            'Gestionar usuario');
+          manageBtn.type = 'button';
+          manageBtn.onclick = () => {
+            const body = el('div', 'admin-manage');
+            body.append(el('p', 'muted',
+              u.email + ' · rol actual: ' + u.role +
+              (u.disabled ? ' · cuenta desactivada' : '')));
+            const grid = el('div', 'admin-actions');
+            let close;
+            const refresh = () => { close(); loadUsuarios(); };
+
+            const disableBtn = el('button', 'btn ghost detail-btn',
+              u.disabled ? 'Activar cuenta' : 'Desactivar cuenta');
+            disableBtn.type = 'button';
+            disableBtn.onclick = async () => {
+              await api('/admin/users/' + u.id, { method: 'PATCH',
+                body: { disabled: !u.disabled } });
+              toast(u.disabled ? 'Usuario activado' : 'Usuario desactivado');
+              refresh();
+            };
+            const resetBtn = el('button', 'btn ghost detail-btn',
+              'Restablecer clave');
+            resetBtn.type = 'button';
+            resetBtn.onclick = async () => {
+              const r = await api('/admin/users/' + u.id + '/reset-password',
+                { method: 'POST' });
+              close();
+              openModal('Contraseña temporal',
+                el('p', 'muted', 'Entrega esta clave a ' + r.email +
+                  ' y que la cambie al entrar: ' + r.temporary));
+            };
+            const premiumBtn = el('button', 'btn ghost detail-btn',
+              u.premium ? 'Quitar Premium' : 'Activar Premium 👑');
+            premiumBtn.type = 'button';
+            premiumBtn.onclick = async () => {
+              await api('/admin/users/' + u.id + '/premium',
+                { method: 'POST', body: { active: !u.premium, days: 30 } });
+              toast(u.premium ? 'Premium retirado' : 'Premium activado 30 días 👑');
+              refresh();
+            };
+            grid.append(disableBtn, resetBtn, premiumBtn);
+            body.append(grid);
+
+            // Privilegios: confirmación + contraseña del superadmin.
+            const roleBox = el('section', 'admin-role-box');
+            const nextRole = u.role === 'admin' ? 'user' : 'admin';
+            roleBox.append(el('h3', '', 'Permisos de administrador'));
+            if (nextRole === 'admin' && u.disabled) {
+              roleBox.append(el('p', 'muted',
+                'Activa primero la cuenta para poder hacerla administradora.'));
+            } else {
+              const roleBtn = el('button', 'btn ghost detail-btn',
+                nextRole === 'admin' ? 'Hacer administrador' : 'Quitar administrador');
+              roleBtn.type = 'button';
+              const confirmBox = el('div', 'admin-role-confirm hidden');
+              const warning = el('p', 'muted', nextRole === 'admin'
+                ? 'Esta persona tendrá permisos de administrador. Confirma con tu contraseña de superadministrador.'
+                : 'Esta persona perderá los permisos de administrador. Confirma con tu contraseña de superadministrador.');
+              const password = el('input');
+              password.type = 'password';
+              password.autocomplete = 'current-password';
+              password.placeholder = 'Tu contraseña de superadministrador';
+              const err = el('p', 'err');
+              const confirmBtn = el('button', 'btn detail-btn',
+                'Confirmar cambio de rol');
+              confirmBtn.type = 'button';
+              roleBtn.onclick = () => {
+                confirmBox.classList.remove('hidden');
+                password.focus();
+              };
+              confirmBtn.onclick = async () => {
+                if (!password.value) {
+                  err.textContent = 'Escribe tu contraseña para confirmar.';
+                  return;
+                }
+                confirmBtn.disabled = true;
+                try {
+                  await api('/admin/users/' + u.id, { method: 'PATCH',
+                    body: { role: nextRole, confirm: true,
+                      password: password.value } });
+                  password.value = '';
+                  toast('Rol actualizado');
+                  refresh();
+                } catch (x) {
+                  err.textContent = x.message;
+                  confirmBtn.disabled = false;
+                }
+              };
+              confirmBox.append(warning, password, err, confirmBtn);
+              roleBox.append(roleBtn, confirmBox);
+            }
+            body.append(roleBox);
+            close = openModal('Gestionar usuario', body);
           };
-          const disableBtn = el('button', 'btn ghost detail-btn',
-            u.disabled ? 'Activar' : 'Desactivar');
-          disableBtn.type = 'button';
-          disableBtn.onclick = async () => {
-            await api('/admin/users/' + u.id, { method: 'PATCH',
-              body: { disabled: !u.disabled } });
-            toast(u.disabled ? 'Usuario activado' : 'Usuario desactivado');
-            loadUsuarios();
-          };
-          const resetBtn = el('button', 'btn ghost detail-btn', 'Restablecer clave');
-          resetBtn.type = 'button';
-          resetBtn.onclick = async () => {
-            const r = await api('/admin/users/' + u.id + '/reset-password',
-              { method: 'POST' });
-            openModal('Contraseña temporal',
-              el('p', 'muted', 'Entrega esta clave a ' + r.email +
-                ' y que la cambie al entrar: ' + r.temporary));
-          };
-          const premiumBtn = el('button', 'btn ghost detail-btn',
-            u.premium ? 'Quitar Premium' : 'Activar Premium 👑');
-          premiumBtn.type = 'button';
-          premiumBtn.onclick = async () => {
-            await api('/admin/users/' + u.id + '/premium',
-              { method: 'POST', body: { active: !u.premium, days: 30 } });
-            toast(u.premium ? 'Premium retirado' : 'Premium activado 30 días 👑');
-            loadUsuarios();
-          };
-          actions.append(roleBtn, disableBtn, resetBtn, premiumBtn);
+          actions.append(manageBtn);
           row.append(actions);
         }
         wrap.append(row);

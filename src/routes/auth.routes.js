@@ -25,6 +25,7 @@ const publicUser = user => ({
     crossfadeSeconds: user.settings?.crossfadeSeconds ?? 4,
     audioQuality: user.settings?.audioQuality || 'normal',
     downloadQuality: user.settings?.downloadQuality || 'normal',
+    autoAudioCache: user.settings?.autoAudioCache !== false,
     showActivity: user.settings?.showActivity !== false,
     privateSession: !!user.settings?.privateSession,
     notifyDonations: user.settings?.notifyDonations !== false,
@@ -210,7 +211,8 @@ router.patch('/settings', requireAuth, async (req, res) => {
   const b = req.body || {};
   user.settings = user.settings || {};
   for (const key of ['autoplay', 'showActivity', 'privateSession',
-    'notifyDonations', 'notifyContests', 'notifySupport', 'explicitContent']) {
+    'notifyDonations', 'notifyContests', 'notifySupport', 'explicitContent',
+    'autoAudioCache']) {
     if (typeof b[key] === 'boolean') user.settings[key] = b[key];
   }
   const isPremium = !!(user.premium?.active &&

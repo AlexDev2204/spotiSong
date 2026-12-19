@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const crypto = require('crypto');
-const { requireAuth, hashPassword } = require('../middleware/auth');
+const { requireAuth, hashPassword, verifyPassword } = require('../middleware/auth');
 const User = require('../models/User');
 const Playlist = require('../models/Playlist');
 const Track = require('../models/Track');
@@ -235,15 +235,53 @@ router.get('/users', async (req, res) => {
 
 router.patch('/users/:id', requireSuper, async (req, res) => {
   const update = {};
-  if (['user', 'admin'].includes(req.body?.role)) update.role = req.body.role;
+  const wantsRole = ['user', 'admin'].includes(req.body?.role);
+  if (wantsRole) update.role = req.body.role;
   if (typeof req.body?.disabled === 'boolean') update.disabled = req.body.disabled;
   if (!Object.keys(update).length) return res.status(400).json({ error: 'Nada que cambiar' });
   if (String(req.params.id) === String(req.uid) && update.disabled) {
     return res.status(400).json({ error: 'No puedes desactivarte a ti mismo' });
   }
+
+  const target = await User.findById(req.params.id)
+    .select('displayName username email role disabled').lean();
+  if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+  if (wantsRole) {
+    // Cambiar privilegios exige confirmación explícita y reautenticación
+    // del superadministrador en el servidor, nunca solo en la interfaz.
+    if (typeof req.body?.disabled === 'boolean') {
+      return res.status(400).json({ error: 'Cambia el rol y el estado de la cuenta por separado' });
+    }
+    if (req.body?.confirm !== true) {
+      return res.status(400).json({ error: 'Confirma el cambio de rol para continuar' });
+    }
+    if (String(req.params.id) === String(req.uid)) {
+      return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+    }
+    if (effectiveRole(target) === 'superadmin') {
+      return res.status(400).json({ error: 'No se puede cambiar el rol del superadministrador' });
+    }
+    if (update.role === 'admin' && target.disabled) {
+      return res.status(400).json({ error: 'Activa primero la cuenta antes de hacerla administradora' });
+    }
+    if (effectiveRole(target) === update.role) {
+      return res.status(400).json({ error: 'Esa cuenta ya tiene ese rol' });
+    }
+    const actor = await User.findById(req.uid).select('salt hash').lean();
+    if (!actor || !verifyPassword(String(req.body?.password || ''),
+        actor.salt, actor.hash)) {
+      return res.status(401).json({
+        error: 'Contraseña del superadministrador incorrecta' });
+    }
+  }
+
   const user = await User.findByIdAndUpdate(req.params.id, update, { new: true })
-    .select('displayName username role disabled').lean();
-  if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
+    .select('displayName username email role disabled').lean();
+  if (wantsRole) {
+    console.log('admin role change', { actor: String(req.uid),
+      target: String(user._id), role: effectiveRole(user) });
+  }
   res.json({ id: user._id, role: effectiveRole(user), disabled: !!user.disabled });
 });
 

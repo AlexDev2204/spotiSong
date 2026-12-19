@@ -58,8 +58,13 @@
         <option value="normal">Normal</option>
         <option value="high">Alta</option>
       </select></label>
-    <p class="muted" id="downloads-info">Calculando descargas…</p>
-    <button id="downloads-clear" class="btn ghost detail-btn" type="button">Eliminar todas las descargas</button>
+    <label class="setting-row"><span><b>Caché automática</b><small>Guardar en este dispositivo lo que escuches más de 30 segundos (máx. 500 MB)</small></span>
+      <input id="set-auto-cache" type="checkbox" class="switch"></label>
+    <p class="muted" id="downloads-info">Calculando caché y descargas…</p>
+    <div class="admin-actions">
+      <button id="cache-clear-auto" class="btn ghost detail-btn" type="button">Vaciar caché automática</button>
+      <button id="downloads-clear" class="btn ghost detail-btn" type="button">Eliminar caché y descargas</button>
+    </div>
   </article>
 
   <article class="settings-card">

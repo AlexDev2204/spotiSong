@@ -16,8 +16,9 @@
   <meta name="apple-mobile-web-app-title" content="spotiSong">
 </head>
 <body>
+  <div id="nav-overlay" class="nav-overlay hidden" aria-hidden="true"></div>
   <div class="shell" id="shell">
-    <aside class="sidebar" aria-label="Navegación principal">
+    <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
       <a class="brand" href="#/home" aria-label="spotiSong, inicio">
         <img id="brand-logo" src="/image/logo.svg" alt="" width="34" height="34">
         <span>spotiSong</span>
@@ -185,6 +186,7 @@
   <audio id="audio" preload="auto" playsinline></audio>
   <script src="/js/i18n.js"></script>
   <script src="/js/state.js"></script>
+  <script src="/js/audio-cache.js"></script>
   <script src="/js/player.js"></script>
   <script src="/js/views.js"></script>
   <script src="/js/support.js"></script>

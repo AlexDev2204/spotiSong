@@ -83,20 +83,106 @@ const Router = (() => {
 
   // Cabecera: atrás/adelante, buscador global y menú de perfil
   const navToggle = document.getElementById('nav-toggle');
+  const sidebar = document.getElementById('sidebar');
+  const navOverlay = document.getElementById('nav-overlay');
+  const mobileNav = () => matchMedia('(max-width: 900px)').matches;
   const applyNav = collapsed => {
     document.body.classList.toggle('nav-collapsed', collapsed);
     navToggle.setAttribute('aria-expanded', String(!collapsed));
-    localStorage.setItem('ss_nav_collapsed', collapsed ? '1' : '0');
+    if (sidebar) {
+      sidebar.style.transform = '';
+      if (mobileNav()) {
+        sidebar.setAttribute('aria-hidden', String(collapsed));
+        sidebar.inert = collapsed;
+      } else {
+        sidebar.removeAttribute('aria-hidden');
+        sidebar.inert = false;
+      }
+    }
+    if (navOverlay) {
+      const show = mobileNav() && !collapsed &&
+        document.body.classList.contains('authed');
+      navOverlay.classList.toggle('hidden', !show);
+      navOverlay.style.opacity = '';
+    }
+    if (!mobileNav()) {
+      localStorage.setItem('ss_nav_collapsed', collapsed ? '1' : '0');
+    }
   };
-  applyNav(matchMedia('(max-width: 900px)').matches ||
+  applyNav(mobileNav() ||
     localStorage.getItem('ss_nav_collapsed') === '1');
   navToggle.onclick = () =>
     applyNav(!document.body.classList.contains('nav-collapsed'));
+  navOverlay?.addEventListener('click', () => applyNav(true));
   // En móvil, tocar un enlace cierra el menú desplegable
   document.querySelectorAll('.sidebar .nav-link').forEach(link => {
     link.addEventListener('click', () => {
-      if (matchMedia('(max-width: 900px)').matches) applyNav(true);
+      if (mobileNav()) applyNav(true);
     });
+  });
+  addEventListener('resize', () => {
+    if (!mobileNav()) navOverlay?.classList.add('hidden');
+    applyNav(document.body.classList.contains('nav-collapsed'));
+  });
+
+  // Deslizar desde el borde izquierdo abre el menú siguiendo el dedo;
+  // deslizar a la izquierda o tocar fuera lo cierra. No actúa sobre
+  // filas horizontales, reproductor, formularios ni modales.
+  let navGesture = null;
+  const gestureBlocked = target => !document.body.classList.contains('authed') ||
+    document.body.classList.contains('no-chrome') ||
+    target.closest('.cards-row,.shelf,.mini,.nav,#support-panel,' +
+      '.modal-overlay,.modal-backdrop,input,textarea,select,[contenteditable]');
+  document.addEventListener('pointerdown', e => {
+    if (!mobileNav() || e.pointerType === 'mouse' || gestureBlocked(e.target)) return;
+    const collapsed = document.body.classList.contains('nav-collapsed');
+    const insideSidebar = !!e.target.closest('.sidebar');
+    if (collapsed && e.clientX > 28) return;
+    if (!collapsed && !insideSidebar && e.target !== navOverlay) return;
+    navGesture = { id: e.pointerId, x: e.clientX, y: e.clientY,
+      dx: 0, locked: false, collapsed, at: performance.now() };
+  }, { passive: true });
+  document.addEventListener('pointermove', e => {
+    if (!navGesture || e.pointerId !== navGesture.id) return;
+    const dx = e.clientX - navGesture.x;
+    const dy = e.clientY - navGesture.y;
+    if (!navGesture.locked) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      if ((navGesture.collapsed && dx < 0) ||
+          (!navGesture.collapsed && dx > 0)) { navGesture = null; return; }
+      navGesture.locked = true;
+      document.body.classList.add('nav-dragging');
+      navOverlay?.classList.remove('hidden');
+    }
+    e.preventDefault();
+    navGesture.dx = dx;
+    const width = sidebar?.getBoundingClientRect().width || 300;
+    const progress = navGesture.collapsed
+      ? Math.min(1, Math.max(0, dx / width))
+      : Math.min(1, Math.max(0, 1 + dx / width));
+    if (sidebar) {
+      sidebar.style.transform =
+        'translateX(' + (-105 + progress * 105) + '%)';
+    }
+    if (navOverlay) navOverlay.style.opacity = String(progress);
+  }, { passive: false });
+  const endNavGesture = e => {
+    if (!navGesture || e.pointerId !== navGesture.id) return;
+    const { dx, locked, collapsed, at } = navGesture;
+    navGesture = null;
+    document.body.classList.remove('nav-dragging');
+    if (!locked) { applyNav(collapsed); return; }
+    const velocity = Math.abs(dx) / Math.max(1, performance.now() - at);
+    const shouldOpen = collapsed
+      ? dx > 64 || (dx > 28 && velocity > 0.45)
+      : !(dx < -64 || (dx < -28 && velocity > 0.45));
+    applyNav(!shouldOpen);
+  };
+  document.addEventListener('pointerup', endNavGesture);
+  document.addEventListener('pointercancel', endNavGesture);
+  document.addEventListener('click', e => {
+    if (!mobileNav() || document.body.classList.contains('nav-collapsed')) return;
+    if (!e.target.closest('.sidebar,#nav-toggle')) applyNav(true);
   });
   document.getElementById('topbar-search').onsubmit = e => {
     e.preventDefault();

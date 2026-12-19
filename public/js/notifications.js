@@ -68,8 +68,14 @@ const Notifications = (() => {
   }
 
   function markRead(id) {
+    const item = load().find(n => n.id === id);
     save(load().map(n => n.id === id ? { ...n, read: true } : n));
     paint();
+    if (item?.key?.startsWith('announcement:')) {
+      api('/music/announcements/' +
+        encodeURIComponent(item.key.slice('announcement:'.length)) + '/read',
+        { method: 'POST' }).catch(() => {});
+    }
   }
 
   function push(notification) {
@@ -149,45 +155,57 @@ const Notifications = (() => {
     paint();
   }
 
-  let announcementQueue = [];
-  const readAnnouncements = () => {
-    try {
-      return JSON.parse(localStorage.getItem(
-        'ss_announcements_read_' + (State.user?.id || '')) || '[]');
-    } catch { return []; }
-  };
-  const saveReadAnnouncements = ids => localStorage.setItem(
-    'ss_announcements_read_' + (State.user?.id || ''),
-    JSON.stringify(ids.slice(-50)));
+  let currentAnnouncement = null;
+  let announcementCheckedFor = '';
+  let announcementCheckInFlight = false;
 
-  function showNextAnnouncement() {
-    const modal = document.getElementById('announcement-modal');
-    if (!modal) return;
-    const next = announcementQueue[0];
-    if (!next) { modal.classList.add('hidden'); return; }
-    document.getElementById('announcement-title').textContent = next.title;
-    document.getElementById('announcement-text').textContent = next.text;
-    document.getElementById('announcement-count').textContent =
-      announcementQueue.length > 1
-        ? 'Te quedan ' + announcementQueue.length + ' anuncios por leer'
-        : '';
-    modal.classList.remove('hidden');
-  }
-
-  async function checkAnnouncements() {
-    if (!State.token || !State.user) return;
+  async function checkAnnouncements(force = false) {
+    if (!State.token || !State.user || announcementCheckInFlight) return;
+    const userId = String(State.user.id || '');
+    if (!force && announcementCheckedFor === userId) return;
+    announcementCheckInFlight = true;
     try {
-      const list = await api('/music/announcements');
-      const read = readAnnouncements();
-      (list || []).forEach(a => {
+      // Migración única de lecturas antiguas guardadas solo en este navegador.
+      const legacyKey = 'ss_announcements_read_' + userId;
+      let legacy = [];
+      try { legacy = JSON.parse(localStorage.getItem(legacyKey) || '[]'); }
+      catch {}
+      if (Array.isArray(legacy) && legacy.length) {
+        await api('/music/announcements/migrate',
+          { method: 'POST', body: { ids: legacy } }).catch(() => {});
+        localStorage.removeItem(legacyKey);
+      }
+
+      const data = await api('/music/announcements');
+      const list = Array.isArray(data) ? data : (data.announcements || []);
+      list.forEach(a => {
         const key = 'announcement:' + a.id;
-        if (!load().some(n => n.key === key)) {
-          push({ key, title: a.title, body: a.text });
+        const items = load();
+        const existing = items.find(n => n.key === key);
+        if (!existing) {
+          push({ key, title: a.title, body: a.text, read: !!a.read });
+        } else if (!!existing.read !== !!a.read) {
+          save(items.map(n => n.key === key ? { ...n, read: !!a.read } : n));
         }
       });
-      announcementQueue = (list || []).filter(a => !read.includes(a.id));
-      showNextAnnouncement();
-    } catch { /* silencioso */ }
+      paint();
+      announcementCheckedFor = userId;
+
+      const modal = document.getElementById('announcement-modal');
+      const next = !Array.isArray(data) ? data.modal : null;
+      if (!modal || !next || !modal.classList.contains('hidden')) return;
+      currentAnnouncement = next;
+      document.getElementById('announcement-title').textContent = next.title;
+      document.getElementById('announcement-text').textContent = next.text;
+      const unread = Number(data.unread) || 0;
+      document.getElementById('announcement-count').textContent = unread > 1
+        ? 'Hay ' + (unread - 1) + ' anuncio(s) más en la campana, sin prisa.'
+        : '';
+      modal.classList.remove('hidden');
+      api('/music/announcements/' + encodeURIComponent(next.id) + '/shown',
+        { method: 'POST' }).catch(() => {});
+    } catch { /* silencioso: la campana conserva lo ya conocido */ }
+    finally { announcementCheckInFlight = false; }
   }
 
   function init() {
@@ -203,24 +221,34 @@ const Notifications = (() => {
       if (!panel.contains(e.target)) panel.classList.add('hidden');
     });
     document.getElementById('notif-clear').onclick = () => {
+      const announcementIds = load()
+        .filter(n => !n.read && n.key?.startsWith('announcement:'))
+        .map(n => n.key.slice('announcement:'.length));
       save(load().map(n => ({ ...n, read: true })));
       paint();
+      announcementIds.forEach(id => api('/music/announcements/' +
+        encodeURIComponent(id) + '/read', { method: 'POST' }).catch(() => {}));
     };
-    document.getElementById('announcement-close').onclick = () => {
-      // Cerrar sin marcar: volverá a salir en el próximo inicio de sesión
-      document.getElementById('announcement-modal')
-        .classList.add('hidden');
-      announcementQueue = [];
+    document.getElementById('announcement-close').onclick = async () => {
+      document.getElementById('announcement-modal').classList.add('hidden');
+      currentAnnouncement = null;
+      // Cerrar pospone cualquier modal de anuncio durante 24 horas.
+      await api('/music/announcements/snooze', { method: 'POST' })
+        .catch(() => {});
     };
-    document.getElementById('announcement-read').onclick = () => {
-      const current = announcementQueue.shift();
-      if (current) {
-        saveReadAnnouncements([...readAnnouncements(), current.id]);
-        save(load().map(n => n.key === 'announcement:' + current.id
-          ? { ...n, read: true } : n));
-        paint();
-      }
-      showNextAnnouncement();
+    document.getElementById('announcement-read').onclick = async e => {
+      const current = currentAnnouncement;
+      currentAnnouncement = null;
+      document.getElementById('announcement-modal').classList.add('hidden');
+      if (!current) return;
+      e.currentTarget.disabled = true;
+      save(load().map(n => n.key === 'announcement:' + current.id
+        ? { ...n, read: true } : n));
+      paint();
+      await api('/music/announcements/' + encodeURIComponent(current.id) +
+        '/read', { method: 'POST' }).catch(() => {});
+      e.currentTarget.disabled = false;
+      // No mostrar otro: máximo un modal al día.
     };
     paint();
     generate();

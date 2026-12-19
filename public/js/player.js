@@ -62,7 +62,30 @@ const Player = (() => {
   let lastSave = 0;
   let lastAdvanceAt = Date.now(), lastTimeSeen = 0;
 
-  const streamUrl = id => `/api/music/stream/${encodeURIComponent(id)}?token=${encodeURIComponent(State.token)}`;
+  const streamUrl = id => '/api/music/stream/' + encodeURIComponent(id) +
+    '?token=' + encodeURIComponent(State.token || '') +
+    '&q=' + encodeURIComponent(State.user?.settings?.audioQuality || 'normal');
+  const objectUrls = new WeakMap();
+  const sourceSeq = new WeakMap();
+  let listenedTrackId = null, listenedSeconds = 0, lastHeardAt = 0;
+  const resetListened = id => {
+    listenedTrackId = id || null; listenedSeconds = 0; lastHeardAt = 0;
+  };
+  async function setAudioSource(audio, track) {
+    const seq = (sourceSeq.get(audio) || 0) + 1;
+    sourceSeq.set(audio, seq);
+    const cached = window.AudioCache
+      ? await AudioCache.getObjectUrl(track).catch(() => null) : null;
+    if (sourceSeq.get(audio) !== seq) {
+      if (cached) URL.revokeObjectURL(cached);
+      return false;
+    }
+    const previous = objectUrls.get(audio);
+    if (cached) objectUrls.set(audio, cached); else objectUrls.delete(audio);
+    audio.src = cached || streamUrl(track.id);
+    if (previous && previous !== cached) URL.revokeObjectURL(previous);
+    return !!cached;
+  }
   const hasNext = () => State.index < State.queue.length - 1;
 
   // ---- Radio automática ----
@@ -111,8 +134,9 @@ const Player = (() => {
     if (!n || preloadedTrackId === n.id) return;
     preloadedTrackId = n.id;
     nextAudio.volume = CAN_FADE ? 0 : 1;
-    nextAudio.src = streamUrl(n.id);
-    nextAudio.load();
+    setAudioSource(nextAudio, n).then(() => {
+      if (preloadedTrackId === n.id) nextAudio.load();
+    }).catch(() => {});
   }
 
 
@@ -177,8 +201,11 @@ const Player = (() => {
     lastTimeSeen = 0; lastAdvanceAt = Date.now();
     nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
     activeAudio.volume = 1;
-    activeAudio.src = streamUrl(t.id);
-    activeAudio.play().catch(() => { });
+    resetListened(t.id);
+    setAudioSource(activeAudio, t)
+      .then(() => activeAudio.play().catch(() => { }))
+      .catch(() => { activeAudio.src = streamUrl(t.id);
+        activeAudio.play().catch(() => { }); });
     renderMini(); updateMetadata();
     api('/library/history', { method: 'POST', body: t }).catch(() => { });
     ensureNextTrack().then(prepareNext);
@@ -189,7 +216,10 @@ const Player = (() => {
   function restore() {
     const t = State.loadPlayback();
     if (t === null || !State.current) return false;
-    activeAudio.src = streamUrl(State.current.id);
+    resetListened(State.current.id);
+    setAudioSource(activeAudio, State.current).catch(() => {
+      activeAudio.src = streamUrl(State.current.id);
+    });
     activeAudio.addEventListener('loadedmetadata', () => { try { activeAudio.currentTime = t; } catch { } }, { once: true });
     renderMini(); updateMetadata(); emit();
     return true;
@@ -198,12 +228,13 @@ const Player = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) State.savePlayback(activeAudio.currentTime); });
 
   // ---- Crossfade (escritorio y móvil) ----
-  function triggerCrossfade() {
+  async function triggerCrossfade() {
     if (isCrossfading || !hasNext() || !sequential()) return;
     isCrossfading = true;
     State.index++;
     const t = State.current;
-    if (preloadedTrackId !== t.id) nextAudio.src = streamUrl(t.id);
+    if (preloadedTrackId !== t.id) await setAudioSource(nextAudio, t);
+    resetListened(t.id);
     nextAudio.volume = CAN_FADE ? 0 : 1;
     nextAudio.play().then(() => {
       renderMini(); updateMetadata(); emit();
@@ -240,6 +271,18 @@ const Player = (() => {
   function handleTimeUpdate() {
     const t = State.current;
     if (!t || isCrossfading) return;
+    if (listenedTrackId !== t.id) resetListened(t.id);
+    if (!activeAudio.paused) {
+      const now = performance.now();
+      if (lastHeardAt) {
+        listenedSeconds += Math.min(1, Math.max(0, (now - lastHeardAt) / 1000));
+      }
+      lastHeardAt = now;
+      if (listenedSeconds >= 30 && window.AudioCache) {
+        listenedSeconds = -Infinity; // una sola vez por reproducción
+        AudioCache.maybeStore(t, streamUrl(t.id)).catch(() => {});
+      }
+    } else lastHeardAt = 0;
     const d = effectiveDuration();
     const cur = activeAudio.currentTime;
     if (d) {

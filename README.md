@@ -47,6 +47,12 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 
 ## 🆕 Novedades
 
+- **Caché automática en el dispositivo**: lo que escuchas más de 30 segundos se guarda en el móvil u ordenador (máximo 500 MB, borrando lo menos reciente) y la siguiente vez suena desde ahí, sin pedirlo a YouTube ni a Render. Se puede desactivar y vaciar en Configuración; las descargas Premium usan la misma caché y también se reproducen desde ella.
+- **YouTube más prudente en la nube**: proveedor PO token `bgutil` dentro del contenedor (solo `127.0.0.1`), pocos clientes por canción, una resolución cada vez, deduplicación de peticiones y pausa interna de 30-60 minutos tras un bloqueo o HTTP 429.
+- **Anuncios sin acoso**: como máximo un anuncio modal al día por cuenta; marcarlo leído no abre otro, cerrarlo lo pospone 24 horas y el resto queda en la campana.
+- **Administradores con reautenticación**: el rol ya no se cambia desde el listado; dentro de “Gestionar usuario” hay que confirmar y escribir la contraseña del superadministrador, verificada en el servidor.
+- **Móvil más intuitivo**: desliza desde el borde izquierdo para abrir el menú, toca fuera o desliza a la izquierda para cerrarlo; barra superior compatible con la isla dinámica de iPhone y sin zoom automático al tocar el buscador.
+
 - **Alma gemela con match privado 💘**: el nombre de tu alma gemela nunca se muestra sin permiso. Solo los usuarios Premium pueden dar match, una única vez y con aviso previo de que su nombre se mostrará si la otra persona acepta. Si eres gratis solo sabrás que alguien te dio match, sin ver quién, hasta ser Premium. Los nombres solo se revelan tras la aceptación de ambos, y nunca se expone el correo de nadie.
 - **Wrapped en historia animada**: resumen a pantalla completa que avanza solo o con toques, con tus minutos, canciones y artistas más escuchados.
 - **Donación en 3 pasos ligada a tu cuenta**: elige método (Ko-fi, PayPal, Bizum o Nequi), dona y confirma; tu solicitud Premium queda registrada sin duplicados.
@@ -71,13 +77,13 @@ podman compose up -d --build
 
 La app queda en `http://localhost:3000`. El primer administrador se define con `SUPERADMIN_EMAIL` en el `.env` y accede al panel desde su perfil.
 
-En servidores en la nube (Render, VPS) YouTube puede bloquear la reproducción pidiendo iniciar sesión por venir de una IP de centro de datos. En ese caso define `YT_COOKIES_B64` con un `cookies.txt` de una cuenta secundaria de YouTube codificado en base64; `yt-dlp` lo usará para resolver el audio. No uses tu cuenta principal. La imagen Docker usa Node 22 e instala `yt-dlp[default]`, que incluye los scripts EJS necesarios para resolver los desafíos JavaScript actuales de YouTube.
+En servidores en la nube (Render, VPS) YouTube puede bloquear la reproducción pidiendo iniciar sesión por venir de una IP de centro de datos. En ese caso define `YT_COOKIES_B64` con un `cookies.txt` de una cuenta secundaria de YouTube codificado en base64; `yt-dlp` lo usará para resolver el audio. No uses tu cuenta principal. La imagen Docker usa Node 22, instala `yt-dlp[default]` (con los scripts EJS para los desafíos JavaScript actuales de YouTube) y arranca el proveedor PO token `bgutil` 2.0.2 junto a la app, escuchando solo en `127.0.0.1:4416`; el plugin de yt-dlp y el servidor van fijados a la misma versión. Variables opcionales: `YT_POT_ENABLED=false` lo desactiva, `YT_POT_PORT` cambia el puerto interno, `YT_POT_PROVIDER_URL` apunta a otro proveedor local y `YT_CIRCUIT_MINUTES` (30-60) ajusta la pausa tras un bloqueo. El PO token mejora la legitimidad de la petición, pero no garantiza que YouTube acepte una IP de centro de datos; por eso la primera reproducción puede seguir fallando en algunos alojamientos, mientras que las canciones ya guardadas en la caché del dispositivo y Audius siguen sonando.
 
 ## 🔐 Seguridad
 
 - Contraseñas con scrypt y sal; tokens de sesión firmados.
 - Límites anti-spam en acceso y soporte.
-- Panel de administración solo para el superadministrador, también en el servidor.
+- Panel de administración solo para el superadministrador, también en el servidor; conceder o quitar administradores exige confirmación y la contraseña del superadministrador verificada en el servidor.
 - Los secretos viven solo en el `.env`, fuera del repositorio (ver `.gitignore`).
 
 ## 👤 Autor
