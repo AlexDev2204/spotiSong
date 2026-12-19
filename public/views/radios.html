@@ -1,0 +1,49 @@
+<div class="radios-view">
+  <header class="radios-head">
+    <h1>Radios en vivo <span class="live-badge">EN VIVO</span></h1>
+    <p class="muted">Emisoras reales de España, Colombia y todo el mundo.
+      Toca una para escucharla en directo.</p>
+  </header>
+
+  <input type="search" id="radio-q" class="radio-search"
+    placeholder="Buscar una emisora…" aria-label="Buscar una emisora"
+    autocomplete="off">
+
+  <div class="chips radio-countries" role="tablist" aria-label="País">
+    <button class="chip on" type="button" data-country="ES" role="tab"
+      aria-selected="true">🇪🇸 España</button>
+    <button class="chip" type="button" data-country="CO" role="tab"
+      aria-selected="false">🇨🇴 Colombia</button>
+    <button class="chip" type="button" data-country="" role="tab"
+      aria-selected="false">🌍 Todo el mundo</button>
+    <label class="radio-country-select">
+      <span class="sr-only">Otro país</span>
+      <select id="radio-country" aria-label="Elegir otro país">
+        <option value="">Otro país…</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="chips radio-modes" role="tablist" aria-label="Listado">
+    <button class="chip on" type="button" data-mode="popular" role="tab"
+      aria-selected="true">🔥 Más sonadas</button>
+    <button class="chip" type="button" data-mode="favs" role="tab"
+      aria-selected="false">♥ Favoritas</button>
+    <button class="chip" type="button" data-mode="recent" role="tab"
+      aria-selected="false">Recientes</button>
+  </div>
+
+  <div class="chips radio-genres" id="radio-genres"
+    aria-label="Género"></div>
+
+  <p id="radio-status" class="muted radio-status" role="status"></p>
+  <div id="radio-list" class="radio-grid"></div>
+  <p id="radio-empty" class="muted radio-empty hidden"></p>
+  <button id="radio-more" class="btn ghost radio-more hidden" type="button">
+    Cargar más emisoras
+  </button>
+  <p class="muted radio-source">Directorio de emisoras:
+    <a href="https://www.radio-browser.info/" target="_blank"
+      rel="noopener">Radio Browser</a>. El audio llega directo de cada
+    emisora; alguna puede fallar o no sonar en tu país.</p>
+</div>

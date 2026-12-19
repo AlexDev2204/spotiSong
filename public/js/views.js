@@ -2122,11 +2122,274 @@ const Views = {
   }
 ,
 
+  async radios(root) {
+    const input = $q(root, '#radio-q');
+    const list = $q(root, '#radio-list');
+    const status = $q(root, '#radio-status');
+    const empty = $q(root, '#radio-empty');
+    const more = $q(root, '#radio-more');
+    const countrySelect = $q(root, '#radio-country');
+    const genresBox = $q(root, '#radio-genres');
+    const PAGE = 30;
+    const GENRES = [
+      ['', 'Todos'], ['pop', 'Pop'], ['rock', 'Rock'],
+      ['dance', 'Dance'], ['electronic', 'Electrónica'],
+      ['latin', 'Latino'], ['reggaeton', 'Reguetón'],
+      ['jazz', 'Jazz'], ['classical', 'Clásica'],
+      ['news', 'Noticias'], ['sports', 'Deporte'],
+      ['chillout', 'Chill'], ['oldies', 'Oldies']
+    ];
+    let country = 'ES', mode = 'popular', genre = '';
+    let offset = 0, seq = 0, timer = null, loading = false;
+    const seen = new Set();
+    const hlsOk = !!document.createElement('audio')
+      .canPlayType('application/vnd.apple.mpegurl');
+    const regionNames = (() => {
+      try { return new Intl.DisplayNames(['es'], { type: 'region' }); }
+      catch { return null; }
+    })();
+    const countryName = s => {
+      try { return regionNames?.of(s.countrycode) || s.country || ''; }
+      catch { return s.country || ''; }
+    };
+
+    // Favoritas y recientes: solo en este dispositivo y por cuenta,
+    // sin tocar biblioteca ni historial de canciones.
+    const storeKey = kind => 'ss_radio_' + kind + '_' +
+      (State.user?.id || 'anon');
+    const readStore = kind => {
+      try { return JSON.parse(localStorage.getItem(storeKey(kind)) || '[]'); }
+      catch { return []; }
+    };
+    const writeStore = (kind, items) => {
+      try { localStorage.setItem(storeKey(kind), JSON.stringify(items.slice(0, 60))); }
+      catch {}
+    };
+    const isFav = id => readStore('favs').some(s => s.id === id);
+
+    const paintModes = () => {
+      root.querySelectorAll('[data-mode]').forEach(chip => {
+        const on = chip.dataset.mode === mode;
+        chip.classList.toggle('on', on);
+        chip.setAttribute('aria-selected', String(on));
+      });
+      root.querySelectorAll('[data-country]').forEach(chip => {
+        const on = mode === 'popular' && chip.dataset.country === country &&
+          !countrySelect.value;
+        chip.classList.toggle('on', on);
+        chip.setAttribute('aria-selected', String(on));
+      });
+      genresBox.querySelectorAll('[data-genre]').forEach(chip => {
+        chip.classList.toggle('on', chip.dataset.genre === genre);
+      });
+    };
+
+    const stationCard = s => {
+      const card = el('article', 'radio-card');
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      const playing = Player.live?.id === s.id && !Player.audio.paused;
+      const pausedHere = Player.live?.id === s.id && Player.audio.paused;
+      card.classList.toggle('on', playing || pausedHere);
+      card.setAttribute('aria-label',
+        (playing ? 'Pausar ' : 'Escuchar ') + s.name + ' en vivo');
+      const logoWrap = el('div', 'radio-logo');
+      const img = el('img');
+      img.loading = 'lazy'; img.alt = ''; img.referrerPolicy = 'no-referrer';
+      img.src = s.logo || '/image/ilogo.png';
+      img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+      const badge = el('span', 'live-badge radio-live-badge',
+        playing ? 'SONANDO' : 'EN VIVO');
+      logoWrap.append(img, badge);
+      const meta = el('div', 'radio-meta');
+      meta.append(el('b', 'radio-name', s.name));
+      const place = [s.state, countryName(s)].filter(Boolean).join(' · ');
+      if (place) meta.append(el('span', 'muted radio-place', place));
+      const detail = [
+        s.tags?.slice(0, 2).join(' · '),
+        s.codec ? s.codec + (s.bitrate ? ' ' + s.bitrate + ' kbps' : '') : ''
+      ].filter(Boolean).join(' — ');
+      if (detail) meta.append(el('span', 'muted radio-detail', detail));
+      const fav = el('button', 'radio-fav' + (isFav(s.id) ? ' liked' : ''),
+        isFav(s.id) ? '♥' : '♡');
+      fav.type = 'button';
+      fav.setAttribute('aria-label',
+        (isFav(s.id) ? 'Quitar de favoritas: ' : 'Guardar en favoritas: ') + s.name);
+      fav.onclick = e => {
+        e.stopPropagation();
+        const favs = readStore('favs');
+        const exists = favs.some(x => x.id === s.id);
+        writeStore('favs', exists
+          ? favs.filter(x => x.id !== s.id) : [s, ...favs]);
+        toast(exists ? 'Quitada de favoritas' : 'Guardada en favoritas');
+        if (mode === 'favs') load(true);
+        else paintCards();
+      };
+      const playIcon = el('span', 'radio-play', playing ? '❚❚' : '▶');
+      playIcon.setAttribute('aria-hidden', 'true');
+      card.append(logoWrap, meta, fav, playIcon);
+      const activate = () => playStation(s);
+      card.onclick = activate;
+      card.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault(); activate();
+        }
+      };
+      card.dataset.stationId = s.id;
+      return card;
+    };
+
+    let currentStations = [];
+    const paintCards = () => {
+      list.replaceChildren(...currentStations.map(stationCard));
+    };
+
+    async function playStation(s) {
+      if (Player.live?.id === s.id) { Player.toggle(); return; }
+      status.textContent = 'Conectando con ' + s.name + '…';
+      try {
+        const found = await api('/radio/click/' + encodeURIComponent(s.id),
+          { method: 'POST', body: {} });
+        // Con el ecualizador activo el audio debe venir del mismo
+        // origen o Web Audio lo silencia por CORS: va por el proxy.
+        const url = (found.proxy || Player.eqActive)
+          ? '/api/radio/stream/' + encodeURIComponent(s.id) +
+            '?token=' + encodeURIComponent(State.token || '')
+          : found.url;
+        if (!url) throw new Error('sin stream');
+        Player.playRadio({ ...s, country: countryName(s) }, url);
+        const recent = readStore('recent').filter(x => x.id !== s.id);
+        writeStore('recent', [s, ...recent]);
+        status.textContent = 'Escuchando ' + s.name + ' en directo';
+        toast('📻 ' + s.name + ' en vivo');
+      } catch {
+        status.textContent = '';
+        toast('No se pudo cargar ' + s.name + '. Prueba otra emisora.');
+      }
+      paintCards();
+    }
+
+    const showEmpty = text => {
+      empty.textContent = text;
+      empty.classList.toggle('hidden', !text);
+    };
+
+    async function load(reset) {
+      const my = ++seq;
+      if (reset) { offset = 0; seen.clear(); currentStations = []; }
+      paintModes();
+      if (mode !== 'popular') {
+        const q = input.value.trim().toLowerCase();
+        currentStations = readStore(mode === 'favs' ? 'favs' : 'recent')
+          .filter(s => !s.hls || hlsOk)
+          .filter(s => !q || s.name.toLowerCase().includes(q));
+        status.textContent = mode === 'favs'
+          ? 'Tus emisoras favoritas' : 'Emisoras escuchadas hace poco';
+        showEmpty(currentStations.length ? '' : mode === 'favs'
+          ? 'Aún no tienes favoritas: toca el corazón de una emisora.'
+          : 'Aún no has escuchado ninguna radio.');
+        more.classList.add('hidden');
+        paintCards();
+        return;
+      }
+      loading = true;
+      more.disabled = true;
+      if (reset) {
+        list.replaceChildren(...Array.from({ length: 6 },
+          () => el('div', 'skeleton radio-skeleton')));
+        showEmpty('');
+      }
+      status.textContent = 'Cargando emisoras…';
+      const params = new URLSearchParams({
+        country, q: input.value.trim(), tag: genre,
+        limit: String(PAGE), offset: String(offset)
+      });
+      try {
+        const data = await api('/radio/stations?' + params);
+        if (my !== seq || !root.isConnected) return;
+        const fresh = (data.stations || [])
+          .filter(s => (!s.hls || hlsOk) && !seen.has(s.id));
+        fresh.forEach(s => seen.add(s.id));
+        currentStations = reset ? fresh : [...currentStations, ...fresh];
+        offset += PAGE;
+        const where = country
+          ? countryName({ countrycode: country, country })
+          : 'todo el mundo';
+        status.textContent = input.value.trim()
+          ? 'Resultados para «' + input.value.trim() + '» en ' + where
+          : 'Las más sonadas en ' + where +
+            (genre ? ' · ' + (GENRES.find(g => g[0] === genre)?.[1] || genre) : '');
+        showEmpty(currentStations.length ? ''
+          : 'No se encontraron emisoras con esos filtros.');
+        more.classList.toggle('hidden', !data.hasMore);
+        paintCards();
+      } catch (e) {
+        if (my !== seq || !root.isConnected) return;
+        status.textContent = '';
+        showEmpty('No se pudieron cargar las emisoras. ' +
+          'Revisa la conexión y vuelve a intentarlo.');
+        more.classList.add('hidden');
+        if (reset) { currentStations = []; paintCards(); }
+      } finally {
+        if (my === seq) { loading = false; more.disabled = false; }
+      }
+    }
+
+    genresBox.replaceChildren(...GENRES.map(([value, label]) => {
+      const chip = el('button', 'chip', label);
+      chip.type = 'button';
+      chip.dataset.genre = value;
+      chip.onclick = () => { genre = value; mode = 'popular'; load(true); };
+      return chip;
+    }));
+    root.querySelectorAll('[data-country]').forEach(chip => {
+      chip.onclick = () => {
+        country = chip.dataset.country;
+        countrySelect.value = '';
+        mode = 'popular';
+        load(true);
+      };
+    });
+    root.querySelectorAll('[data-mode]').forEach(chip => {
+      chip.onclick = () => { mode = chip.dataset.mode; load(true); };
+    });
+    countrySelect.onchange = () => {
+      if (!countrySelect.value) return;
+      country = countrySelect.value;
+      mode = 'popular';
+      load(true);
+    };
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => load(true), 350);
+    });
+    more.onclick = () => { if (!loading) load(false); };
+
+    // Selector con todos los países del directorio
+    api('/radio/countries').then(countries => {
+      if (!root.isConnected) return;
+      countries.forEach(c => {
+        if (['ES', 'CO'].includes(c.code)) return;
+        const option = document.createElement('option');
+        option.value = c.code;
+        option.textContent = (countryName({ countrycode: c.code, country: c.name }) || c.name) +
+          ' (' + c.count + ')';
+        countrySelect.append(option);
+      });
+    }).catch(() => {});
+
+    const unsubscribe = Player.onChange(() => {
+      if (root.isConnected) paintCards();
+    });
+    load(true);
+    return () => { clearTimeout(timer); seq++; unsubscribe(); };
+  },
+
   async player(root) {
     const seek = $q(root, '#seek');
     const play = $q(root, '#fp-play');
     if (!seek || !play) return;
-    if (!State.current) { location.hash = '#/home'; return; }
+    if (!State.current && !Player.live) { location.hash = '#/home'; return; }
 
     const paintQueue = () => {
       const box = $q(root, '#queue');
@@ -2169,7 +2432,30 @@ const Views = {
     const paint = () => {
       const a = Player.audio;
       const c = State.current;
-      if (!a || !c) return;
+      if (!a) return;
+      // Directo: sin seek, cola, letras ni modos de canción
+      const live = Player.live;
+      root.querySelector('.full')?.classList.toggle('live-full', !!live);
+      if (live) {
+        const coverEl = $q(root, '#fp-cover');
+        const want = live.logo || '/image/ilogo.png';
+        if (coverEl.dataset.src !== want) {
+          coverEl.dataset.src = want; coverEl.src = want;
+        }
+        coverEl.onerror = () => {
+          coverEl.onerror = null; coverEl.src = '/image/ilogo.png';
+        };
+        $q(root, '#fp-title').textContent = live.name;
+        $q(root, '#fp-artist').textContent = '● EN VIVO' +
+          (live.country ? ' · ' + live.country : '');
+        const icon = a.paused ? ICON_PLAY : ICON_PAUSE;
+        if (play.dataset.icon !== (a.paused ? 'p' : 's')) {
+          play.dataset.icon = a.paused ? 'p' : 's';
+          play.innerHTML = icon;
+        }
+        return;
+      }
+      if (!c) return;
       const coverEl = $q(root, '#fp-cover');
       const want = coverUrl(c.cover, 720);
       if (coverEl.dataset.src !== want) { coverEl.dataset.src = want; coverEl.src = want; }
@@ -2214,6 +2500,7 @@ const Views = {
     $q(root, '#fp-repeat').onclick = Player.cycleRepeat;
     $q(root, '#fp-like').onclick = async () => {
       const t = State.current;
+      if (!t || Player.live) return;
       try {
         const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: t });
         liked ? State.favs.add(t.id) : State.favs.delete(t.id);

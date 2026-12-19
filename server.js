@@ -10,6 +10,7 @@ app.use(express.json({ limit: '100kb' }));
 
 app.use('/api/auth', require('./src/routes/auth.routes'));
 app.use('/api/music', require('./src/routes/music.routes'));
+app.use('/api/radio', require('./src/routes/radio.routes'));
 app.use('/api/library', require('./src/routes/library.routes'));
 app.use('/api/admin', require('./src/routes/admin.routes'));
 

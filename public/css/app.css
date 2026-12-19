@@ -1130,3 +1130,67 @@ body.nav-dragging .sidebar,body.nav-dragging .nav-overlay{transition:none}
   .setting-row{min-height:52px}
   .color-swatch{width:44px;height:44px}
 }
+
+/* Radios en vivo */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.live-badge{display:inline-flex;align-items:center;gap:5px;background:#e13300;color:#fff;
+  font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 8px;border-radius:999px;
+  vertical-align:middle;flex:none}
+.live-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;
+  animation:livePulse 1.6s ease-in-out infinite}
+@keyframes livePulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.live-badge::before{animation:none}}
+.radio-home-card .live-badge{margin-left:auto}
+.radios-head h1{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.radio-search{width:100%;max-width:560px;padding:13px 16px;background:var(--panel-2);
+  border:1px solid transparent;border-radius:999px;color:var(--tx);outline:0;margin:6px 0 4px}
+.radio-search:focus{border-color:#555}
+.radio-countries,.radio-modes,.radio-genres{margin-top:10px}
+.radio-genres{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:none;
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.radio-genres::-webkit-scrollbar{display:none}
+.radio-genres .chip{flex:none}
+.radio-country-select{display:inline-flex}
+.radio-country-select select{min-height:36px;background:rgba(255,255,255,.12);color:var(--tx);
+  border:0;border-radius:999px;padding:7px 12px;font-weight:600;max-width:220px}
+.radio-country-select option{color:#000}
+.radio-status{min-height:1.4em;margin:10px 0 4px;font-size:14px}
+.radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:8px}
+.radio-card{display:flex;align-items:center;gap:14px;background:var(--panel);
+  border:1px solid transparent;border-radius:var(--radius-lg);padding:12px;cursor:pointer;
+  min-height:88px;transition:background .15s,border-color .15s;text-align:left}
+.radio-card:hover,.radio-card:focus-visible{background:var(--panel-2)}
+.radio-card.on{border-color:var(--ac);background:var(--panel-2)}
+.radio-logo{position:relative;flex:none;width:64px;height:64px}
+.radio-logo img{width:64px;height:64px;aspect-ratio:1;object-fit:contain;
+  background:var(--panel-2);border-radius:10px;display:block}
+.radio-live-badge{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);
+  font-size:8.5px;padding:2px 6px;white-space:nowrap}
+.radio-meta{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.radio-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radio-place,.radio-detail{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radio-fav{color:var(--mute);font-size:20px;min-width:44px;min-height:44px;flex:none}
+.radio-fav.liked{color:var(--ac)}
+.radio-play{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;
+  background:var(--tx);color:#000;font-size:15px}
+.radio-card.on .radio-play{background:var(--ac)}
+.radio-skeleton{min-height:88px}
+.radio-empty{padding:28px 0;text-align:center}
+.radio-more{margin:18px auto 4px;display:block}
+.radio-more.hidden{display:none}
+.radio-source{margin-top:22px;font-size:12.5px}
+.radio-source a{text-decoration:underline}
+@media(max-width:640px){
+  .radio-grid{grid-template-columns:1fr}
+  .radio-search{max-width:none}
+  .radio-country-select select{min-height:44px}
+}
+/* Reproductor en modo directo: sin seek, cola ni modos de canción */
+body.live-mode .mini-like,body.live-mode #mini-shuffle,body.live-mode #mini-prev,
+body.live-mode #mini-next,body.live-mode #mini-repeat,
+body.live-mode .mini-progress-row{display:none}
+body.live-mode .mini-center{justify-content:center}
+.full.live-full .seek,.full.live-full .times,.full.live-full .queue-box,
+.full.live-full .fp-tools,.full.live-full .lyrics-box,.full.live-full .eq-box,
+.full.live-full #fp-like,.full.live-full #fp-shuffle,.full.live-full #fp-prev,
+.full.live-full #fp-next,.full.live-full #fp-repeat{display:none}

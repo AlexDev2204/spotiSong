@@ -18,9 +18,11 @@ const Router = (() => {
     const isPlayer = name === 'player';
     document.body.classList.toggle('authed', authed);
     document.body.classList.toggle('no-chrome', !authed || isPlayer);
-    document.body.classList.toggle('has-player', authed && !!State.current);
+    document.body.classList.toggle('has-player',
+      authed && !!(State.current || Player.live));
     document.getElementById('nav').classList.toggle('hidden', !authed || isPlayer);
-    document.getElementById('mini').classList.toggle('hidden', !authed || !State.current);
+    document.getElementById('mini').classList.toggle('hidden',
+      !authed || !(State.current || Player.live));
     document.querySelectorAll('.nav-link').forEach(l => {
       const on = l.dataset.r === name;
       l.classList.toggle('on', on);
@@ -46,6 +48,7 @@ const Router = (() => {
       : name === 'contest' ? 'Concurso · spotiSong'
       : name === 'wrapped' ? 'Tu Wrapped · spotiSong'
       : name === 'settings' ? 'Configuración · spotiSong'
+      : name === 'radios' ? 'Radios en vivo · spotiSong'
       : 'spotiSong';
   }
 
@@ -205,6 +208,7 @@ const Router = (() => {
   document.getElementById('profile-logout').onclick = () => {
     State.setSession(null);
     State.queue = []; State.index = -1; State.favs = new Set();
+    Player.stopRadio();
     Player.audio.pause();
     location.hash = '#/auth';
   };
@@ -212,8 +216,9 @@ const Router = (() => {
   window.addEventListener('hashchange', go);
   Player.onChange(() => {
     const authed = !!State.token;
-    document.body.classList.toggle('has-player', authed && !!State.current);
-    if (authed) document.getElementById('mini').classList.toggle('hidden', !State.current);
+    const has = !!(State.current || Player.live);
+    document.body.classList.toggle('has-player', authed && has);
+    if (authed) document.getElementById('mini').classList.toggle('hidden', !has);
   });
 
   async function start() {

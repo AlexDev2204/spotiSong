@@ -28,6 +28,11 @@ const Player = (() => {
   };
 
   let isCrossfading = false, preloadedTrackId = null, isFetchingQueue = false;
+  // Radio en vivo: modo directo separado de la cola de canciones.
+  // No entra en cola, historial, caché ni descargas; al reproducir
+  // una canción se sale del modo y todo vuelve a la normalidad.
+  let liveStation = null, liveUrl = '', liveError = false;
+  let crossfadeTimer = null;
   let shuffle = localStorage.getItem('ss_shuffle') === '1';
   let djMode = localStorage.getItem('ss_dj') === '1';
   let repeat = ['off', 'all', 'one'].includes(localStorage.getItem('ss_repeat'))
@@ -157,13 +162,23 @@ const Player = (() => {
 
   // ---- UI mini + Media Session ----
   function renderMini() {
+    const img = $('mini-cover');
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+    document.body.classList.toggle('live-mode', !!liveStation);
+    if (liveStation) {
+      $('mini').classList.remove('hidden');
+      $('mini-title').textContent = liveStation.name;
+      $('mini-artist').textContent = '● EN VIVO' +
+        (liveStation.country ? ' · ' + liveStation.country : '');
+      img.src = liveStation.logo || '/image/ilogo.png';
+      paintPlayIcon();
+      return;
+    }
     const t = State.current; if (!t) return;
     $('mini').classList.remove('hidden');
     $('mini-title').textContent = t.title;
     $('mini-artist').textContent = t.artist;
-    const img = $('mini-cover');
-    img.referrerPolicy = 'no-referrer';
-    img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
     setCover(img, t.cover, 112);
     paintPlayIcon(); paintLike();
   }
@@ -171,8 +186,20 @@ const Player = (() => {
     if ('mediaSession' in navigator) try { navigator.mediaSession.playbackState = activeAudio.paused ? 'paused' : 'playing'; } catch { }
   }
   function updateMetadata() {
+    if (!('mediaSession' in navigator)) return;
+    if (liveStation) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: liveStation.name, artist: 'Radio en vivo',
+        album: liveStation.country || 'spotiSong',
+        artwork: liveStation.logo
+          ? [{ src: liveStation.logo }]
+          : [{ src: '/image/ilogo.png', sizes: '180x180', type: 'image/png' }]
+      });
+      bindMediaKeys(); setPlaybackState();
+      return;
+    }
     const t = State.current;
-    if (!t || !('mediaSession' in navigator)) return;
+    if (!t) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.title || 'Sin título', artist: t.artist || 'Desconocido', album: t.album || 'spotiSong',
       artwork: t.cover ? [{ src: coverUrl(t.cover, 512), sizes: '512x512' }] : [{ src: '/image/ilogo.png', sizes: '180x180', type: 'image/png' }]
@@ -185,11 +212,11 @@ const Player = (() => {
   if (!('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
   const set = (n, f) => { try { ms.setActionHandler(n, f); } catch {} };
-  set('play', () => activeAudio.play().catch(() => {}));
+  set('play', () => { if (activeAudio.paused) api_.toggle(); });
   set('pause', () => activeAudio.pause());
-  set('nexttrack', () => api_.next(true));
-  set('previoustrack', () => api_.prev());
-  set('seekto', d => { if (d && isFinite(d.seekTime)) api_.seek(d.seekTime); });
+  set('nexttrack', () => { if (!liveStation) api_.next(true); });
+  set('previoustrack', () => { if (!liveStation) api_.prev(); });
+  set('seekto', d => { if (!liveStation && d && isFinite(d.seekTime)) api_.seek(d.seekTime); });
   set('seekbackward', null);   // quita los botones de ±10 s
   set('seekforward', null);
 }
@@ -197,6 +224,7 @@ const Player = (() => {
   // ---- Carga ----
   function load() {
     const t = State.current; if (!t) return;
+    liveStation = null; liveUrl = ''; liveError = false;
     isCrossfading = false; preloadedTrackId = null;
     lastTimeSeen = 0; lastAdvanceAt = Date.now();
     nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
@@ -224,8 +252,8 @@ const Player = (() => {
     renderMini(); updateMetadata(); emit();
     return true;
   }
-  addEventListener('pagehide', () => State.savePlayback(activeAudio.currentTime));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) State.savePlayback(activeAudio.currentTime); });
+  addEventListener('pagehide', () => { if (!liveStation) State.savePlayback(activeAudio.currentTime); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !liveStation) State.savePlayback(activeAudio.currentTime); });
 
   // ---- Crossfade (escritorio y móvil) ----
   async function triggerCrossfade() {
@@ -249,14 +277,14 @@ const Player = (() => {
       ensureNextTrack();
       const steps = 20, every = (Math.max(crossfadeSeconds(), 0.5) * 1000) / steps;
       let n = 0;
-      const timer = setInterval(() => {
+      const timer = crossfadeTimer = setInterval(() => {
         n++;
         if (CAN_FADE) {
           activeAudio.volume = Math.max(0, 1 - n / steps);
           nextAudio.volume = Math.min(1, n / steps);
         }
         if (n >= steps) {
-          clearInterval(timer);
+          clearInterval(timer); crossfadeTimer = null;
           activeAudio.pause(); activeAudio.removeAttribute('src'); activeAudio.load(); activeAudio.volume = 1;
           [activeAudio, nextAudio] = [nextAudio, activeAudio];
           isCrossfading = false; preloadedTrackId = null;
@@ -270,7 +298,7 @@ const Player = (() => {
   // ---- Progreso ----
   function handleTimeUpdate() {
     const t = State.current;
-    if (!t || isCrossfading) return;
+    if (liveStation || !t || isCrossfading) return;
     if (listenedTrackId !== t.id) resetListened(t.id);
     if (!activeAudio.paused) {
       const now = performance.now();
@@ -306,7 +334,7 @@ const Player = (() => {
   // ---- Vigilante anti-silencio ----
   setInterval(() => {
     const t = State.current;
-    if (!t || activeAudio.paused || isCrossfading) return;
+    if (liveStation || !t || activeAudio.paused || isCrossfading) return;
     const cur = activeAudio.currentTime;
     if (cur > lastTimeSeen + 0.2) { lastTimeSeen = cur; lastAdvanceAt = Date.now(); }
     const d = effectiveDuration();
@@ -325,16 +353,64 @@ const Player = (() => {
   for (const el of [audio1, audio2]) {
     el.addEventListener('play', () => { if (el !== activeAudio) return; paintPlayIcon(); setPlaybackState(); emit(); });
     el.addEventListener('pause', () => { if (el !== activeAudio || isCrossfading) return; paintPlayIcon(); setPlaybackState(); emit(); });
-    el.addEventListener('ended', () => { if (el === activeAudio && !isCrossfading) api_.next(false); });
+    el.addEventListener('ended', () => { if (el === activeAudio && !liveStation && !isCrossfading) api_.next(false); });
     el.addEventListener('timeupdate', () => { if (el === activeAudio) handleTimeUpdate(); });
-    el.addEventListener('error', () => { if (el === activeAudio) console.error('Audio error', el.error && el.error.code, el.error && el.error.message); });
+    el.addEventListener('error', () => {
+      if (el !== activeAudio) return;
+      if (liveStation && activeAudio.src) {
+        if (!liveError) {
+          liveError = true;
+          toast('La emisora no respondió. Toca reproducir para reintentar u elige otra.');
+        }
+        paintPlayIcon(); emit();
+        return;
+      }
+      console.error('Audio error', el.error && el.error.code, el.error && el.error.message);
+    });
   }
 
   // ---- API pública ----
   const api_ = {
     play(queue, i) { if (!queue || !queue.length) return; State.queue = queue.slice(); State.index = i; load(); },
-    toggle() { activeAudio.paused ? activeAudio.play().catch(() => { }) : activeAudio.pause(); },
+    get live() { return liveStation; },
+    get eqActive() { return !!api_._eqCtx; },
+    get liveError() { return liveError; },
+    // Carga una emisora en directo sin tocar cola ni historial.
+    playRadio(station, url) {
+      if (!station || !url) return;
+      if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+      isCrossfading = false; preloadedTrackId = null;
+      nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
+      liveStation = station; liveUrl = url; liveError = false;
+      resetListened(null);
+      activeAudio.volume = Number($('mini-volume')?.value ?? 1);
+      activeAudio.src = url;
+      activeAudio.load();
+      activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
+      renderMini(); updateMetadata(); emit();
+    },
+    stopRadio() {
+      if (!liveStation) return;
+      liveStation = null; liveUrl = ''; liveError = false;
+      activeAudio.pause(); activeAudio.removeAttribute('src'); activeAudio.load();
+      document.body.classList.remove('live-mode');
+      if (State.current) renderMini();
+      else $('mini').classList.add('hidden');
+      emit();
+    },
+    toggle() {
+      if (!activeAudio.paused) { activeAudio.pause(); return; }
+      if (liveStation) {
+        // Reanudar un directo = reconectar al punto actual, no seguir
+        // donde se pausó (el buffer viejo ya no es "en vivo").
+        liveError = false;
+        activeAudio.src = liveUrl;
+        activeAudio.load();
+      }
+      activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
+    },
     next(manual = true) {
+      if (liveStation) return;
       const i = nextIndex(manual);
       if (i >= 0) { State.index = i; load(); return; }
       ensureNextTrack().then(() => {
@@ -368,6 +444,7 @@ const Player = (() => {
     },
     jumpTo(i) {
       if (i < 0 || i >= State.queue.length) return;
+      // load() sale del modo directo y recupera la canción elegida
       State.index = i; load();
     },
     addToQueue(track) {
@@ -448,8 +525,8 @@ const Player = (() => {
       api_._eqCtx.resume?.();
       gains.forEach((g, i) => { api_._eqFilters[i].gain.value = g; });
     },
-    prev() { if (activeAudio.currentTime > 3) activeAudio.currentTime = 0; else if (State.index > 0) { State.index--; load(); } },
-    seek(s) { if (isFinite(s)) activeAudio.currentTime = s; },
+    prev() { if (liveStation) return; if (activeAudio.currentTime > 3) activeAudio.currentTime = 0; else if (State.index > 0) { State.index--; load(); } },
+    seek(s) { if (!liveStation && isFinite(s)) activeAudio.currentTime = s; },
     get audio() { return activeAudio; },
     fmt,
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
@@ -461,10 +538,12 @@ const Player = (() => {
   $('mini-shuffle')?.addEventListener('click', api_.toggleShuffle);
   $('mini-repeat')?.addEventListener('click', api_.cycleRepeat);
   $('mini-prev')?.addEventListener('click', api_.prev);
-  $('mini-open')?.addEventListener('click', () => { location.hash = '#/player'; });
+  $('mini-open')?.addEventListener('click', () => {
+    location.hash = liveStation ? '#/radios' : '#/player';
+  });
 
   $('mini-like')?.addEventListener('click', async () => {
-    const t = State.current; if (!t) return;
+    const t = State.current; if (!t || liveStation) return;
     try {
       const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: t });
       liked ? State.favs.add(t.id) : State.favs.delete(t.id);
@@ -477,6 +556,7 @@ const Player = (() => {
     audio1.volume = v; audio2.volume = v;
   });
   const seekFromEvent = e => {
+    if (liveStation) return;
     const bar = $('mini-progress');
     const d = isFinite(activeAudio.duration) && activeAudio.duration > 0
       ? activeAudio.duration : (State.current?.duration || 0);
@@ -487,7 +567,10 @@ const Player = (() => {
   };
   $('mini-progress')?.addEventListener('click', seekFromEvent);
   $('mini-open')?.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = '#/player'; }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      location.hash = liveStation ? '#/radios' : '#/player';
+    }
   });
   paintPlayIcon(); paintModes();
 
