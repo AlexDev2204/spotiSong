@@ -760,10 +760,15 @@ body:not(.authed) #support-bubble,body:not(.authed) .support-panel{display:none}
 /* Letras sincronizadas y ecualizador */
 .fp-tools{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:18px 0 6px}
 .lyrics-box{
-  max-height:340px;overflow:auto;text-align:center;
+  position:relative;
+  max-height:min(340px,42dvh);
+  overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;touch-action:pan-y;
+  text-align:center;
   background:var(--panel);border-radius:var(--radius-lg);
   padding:22px 18px;margin-top:14px;
-  scroll-behavior:smooth;
+  scrollbar-width:thin;
 }
 .lyric-line{color:var(--mute-2);font-size:17px;font-weight:700;padding:5px 0;transition:color .2s,transform .2s}
 .lyric-line.on{color:#fff;transform:scale(1.05)}

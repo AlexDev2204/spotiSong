@@ -3611,17 +3611,49 @@ const Views = {
     const onCoverKey = e => { if (e.key === 'Escape') closeLightbox(); };
     document.addEventListener('keydown', onCoverKey);
 
-    // Letras sincronizadas
+    // Letras sincronizadas: el panel tiene su propio scroll y el
+    // auto-seguimiento desplaza solo dentro de él, nunca la vista.
     let lyrics = [], lyricsTrackId = '', lyricsOn = false;
+    let lyricsActive = -1, lyricsHoldUntil = 0;
     const lyricsBox = $q(root, '#lyrics-box');
+    const lyricsBtn = $q(root, '#fp-lyrics-btn');
+    // Si el usuario desliza la letra a mano, el auto-seguimiento
+    // se pausa unos segundos para no pelear con su dedo.
+    const holdLyrics = () => { lyricsHoldUntil = Date.now() + 6000; };
+    ['pointerdown', 'touchstart', 'wheel'].forEach(type =>
+      lyricsBox.addEventListener(type, holdLyrics, { passive: true }));
+    const paintLyrics = () => {
+      if (!lyricsOn || !lyricsBox.isConnected) return;
+      if (State.current?.id !== lyricsTrackId) { loadLyrics(); return; }
+      if (!lyrics.length) return;
+      const now = Player.audio.currentTime;
+      let active = -1;
+      lyrics.forEach((line, i) => { if (line.time <= now) active = i; });
+      if (active === lyricsActive) return;
+      lyricsActive = active;
+      [...lyricsBox.children].forEach((node, i) =>
+        node.classList.toggle('on', i === active));
+      const node = lyricsBox.children[active];
+      if (!node || Date.now() < lyricsHoldUntil) return;
+      // Centrar la línea activa moviendo solo el scroll del panel:
+      // scrollIntoView arrastraría también el contenedor mayor.
+      const top = node.offsetTop - lyricsBox.clientHeight / 2 +
+        node.offsetHeight / 2;
+      lyricsBox.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    };
     const loadLyrics = async () => {
       const c = State.current;
       if (!c || lyricsTrackId === c.id) return;
       lyricsTrackId = c.id;
+      lyrics = [];
+      lyricsActive = -1;
+      lyricsHoldUntil = 0;
+      lyricsBox.scrollTop = 0;
       lyricsBox.replaceChildren(el('p', 'muted', 'Buscando la letra…'));
       try {
         const data = await api('/music/lyrics?title=' + encodeURIComponent(c.title) +
           '&artist=' + encodeURIComponent(c.artist));
+        if (!lyricsBox.isConnected || lyricsTrackId !== c.id) return;
         lyrics = data.synced || [];
         if (lyrics.length) {
           lyricsBox.replaceChildren(...lyrics.map(line =>
@@ -3632,24 +3664,26 @@ const Views = {
         } else {
           lyricsBox.replaceChildren(el('p', 'muted', 'Letra no disponible para esta canción.'));
         }
+        lyricsBox.scrollTop = 0;
+        paintLyrics();
       } catch {
+        if (!lyricsBox.isConnected || lyricsTrackId !== c.id) return;
         lyricsBox.replaceChildren(el('p', 'muted', 'No se pudo cargar la letra.'));
       }
     };
-    const paintLyrics = () => {
-      if (!lyricsOn || !lyrics.length) return;
-      if (State.current?.id !== lyricsTrackId) { loadLyrics(); return; }
-      const now = Player.audio.currentTime;
-      let active = -1;
-      lyrics.forEach((line, i) => { if (line.time <= now) active = i; });
-      [...lyricsBox.children].forEach((node, i) =>
-        node.classList.toggle('on', i === active));
-      lyricsBox.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    };
-    $q(root, '#fp-lyrics-btn').onclick = () => {
+    lyricsBtn.onclick = () => {
       lyricsOn = !lyricsOn;
       lyricsBox.classList.toggle('hidden', !lyricsOn);
-      if (lyricsOn) loadLyrics();
+      lyricsBtn.setAttribute('aria-pressed', String(lyricsOn));
+      if (lyricsOn) {
+        lyricsActive = -1;
+        lyricsHoldUntil = 0;
+        if (lyricsTrackId === State.current?.id && lyrics.length) {
+          paintLyrics();
+        } else {
+          loadLyrics();
+        }
+      }
     };
 
     // Ecualizador
