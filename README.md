@@ -66,11 +66,7 @@ Si te gusta el proyecto y quieres apoyarlo, puedes **donar voluntariamente** y, 
 
 ### Cómo donar
 
-Desde el botón de donar de la propia app puedes elegir:
-
-- 🌍 **General**: tarjeta con [Ko-fi](https://ko-fi.com/spotisong) o [PayPal](https://paypal.me/spotisong)
-- 🇪🇸 **España**: Bizum
-- 🇨🇴 **Colombia**: Nequi
+Desde el botón de donar de la propia app puedes apoyar el proyecto con tarjeta en [Ko-fi](https://ko-fi.com/spotisong) o con [PayPal](https://paypal.me/spotisong).
 
 Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administrador activa tu Premium tras revisar la donación. ¡Gracias por apoyar spotiSong! 💚
 

@@ -246,14 +246,10 @@ router.get('/config', requireAuth, (req, res) => {
   res.json({
     donationUrl: process.env.DONATION_URL || process.env.PAYPAL_URL || '',
     donationMethods: [
-      { id: 'kofi', group: '🌍 General', label: 'Tarjeta con Ko-fi',
+      { id: 'kofi', label: 'Tarjeta con Ko-fi',
         url: process.env.KOFI_URL || 'https://ko-fi.com/spotisong' },
-      { id: 'paypal', group: '🌍 General', label: 'PayPal',
-        url: process.env.PAYPAL_URL || 'https://paypal.me/spotisong' },
-      { id: 'bizum', group: '🇪🇸 España', label: 'Bizum',
-        phone: process.env.BIZUM_PHONE || '' },
-      { id: 'nequi', group: '🇨🇴 Colombia', label: 'Nequi',
-        phone: process.env.NEQUI_PHONE || '' }
+      { id: 'paypal', label: 'PayPal',
+        url: process.env.PAYPAL_URL || 'https://paypal.me/spotisong' }
     ],
     supportMessage: process.env.SUPPORT_MESSAGE ||
       'spotiSong se mantiene con cariño y servidores. Si te gusta, puedes ayudar a mantener el servicio donando aquí.'

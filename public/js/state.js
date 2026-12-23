@@ -136,12 +136,15 @@ window.openDonation = async () => {
   const box = document.getElementById('donation-methods');
   if (!modal || !box) return;
   const config = await api('/music/config').catch(() => ({}));
-  const methods = config.donationMethods?.length ? config.donationMethods : [
-    { group: '🌍 General', label: 'Tarjeta con Ko-fi', url: 'https://ko-fi.com/spotisong' },
-    { group: '🌍 General', label: 'PayPal', url: 'https://paypal.me/spotisong' },
-    { group: '🇪🇸 España', label: 'Bizum', phone: '' },
-    { group: '🇨🇴 Colombia', label: 'Nequi', phone: '' }
+  const fallback = [
+    { id: 'kofi', label: 'Tarjeta con Ko-fi', url: 'https://ko-fi.com/spotisong' },
+    { id: 'paypal', label: 'PayPal', url: 'https://paypal.me/spotisong' }
   ];
+  // Solo Ko-fi y PayPal: cualquier otro método que venga de una
+  // configuración antigua se descarta y nunca se muestra.
+  const methods = (config.donationMethods?.length
+    ? config.donationMethods : fallback)
+    .filter(m => ['kofi', 'paypal'].includes(m.id) && m.url);
   document.getElementById('donation-close').onclick =
     () => modal.classList.add('hidden');
   modal.classList.remove('hidden');
@@ -160,20 +163,8 @@ window.openDonation = async () => {
   const step1 = () => {
     const nodes = [note('💚 Elige cómo quieres donar. Tu donación quedará ' +
       'ligada a tu cuenta para activar tu Premium 👑')];
-    let lastGroup = '';
-    methods.forEach(m => {
-      if (m.group && m.group !== lastGroup) {
-        lastGroup = m.group;
-        const head = document.createElement('h3');
-        head.className = 'donation-group'; head.textContent = m.group;
-        nodes.push(head);
-      }
-      nodes.push(btn(
-        m.phone ? m.label + ' · ' + m.phone
-          : m.url ? m.label : m.label + ' · próximamente',
-        'btn ghost detail-btn',
-        () => (!m.url && !m.phone)
-          ? toast(m.label + ' aún no está configurado') : step2(m)));
+    (methods.length ? methods : fallback).forEach(m => {
+      nodes.push(btn(m.label, 'btn ghost detail-btn', () => step2(m)));
     });
     box.replaceChildren(...nodes);
   };
@@ -181,23 +172,11 @@ window.openDonation = async () => {
   // Paso 2: pagar y confirmar
   const step2 = m => {
     const nodes = [
-      note((m.group || '') + ' · ' + m.label),
-      note(m.phone
-        ? 'Envía tu donación por ' + m.label + ' al número ' + m.phone +
-          ' y escribe en el concepto tu correo de spotiSong.'
-        : 'Completa tu donación en ' + m.label +
-          ' y escribe tu correo de spotiSong si te deja un mensaje.')
+      note('Completa tu donación en ' + m.label +
+        ' y escribe tu correo de spotiSong si te deja un mensaje.'),
+      btn('Abrir ' + m.label, 'btn ghost detail-btn',
+        () => window.open(m.url, '_blank', 'noopener'))
     ];
-    if (m.phone) {
-      nodes.push(btn('Copiar número ' + m.label, 'btn ghost detail-btn',
-        async () => {
-          try { await navigator.clipboard.writeText(m.phone); } catch {}
-          toast('Número copiado: ' + m.phone);
-        }));
-    } else {
-      nodes.push(btn('Abrir ' + m.label, 'btn ghost detail-btn',
-        () => window.open(m.url, '_blank', 'noopener')));
-    }
     const confirmBtn = btn('Ya doné, activar mi Premium 👑',
       'btn detail-btn', async () => {
         if (confirmBtn.disabled) return;
