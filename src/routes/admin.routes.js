@@ -276,7 +276,7 @@ router.patch('/users/:id', requireSuper, async (req, res) => {
     }
   }
 
-  const user = await User.findByIdAndUpdate(req.params.id, update, { new: true })
+  const user = await User.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after' })
     .select('displayName username email role disabled').lean();
   if (wantsRole) {
     console.log('admin role change', { actor: String(req.uid),
@@ -289,7 +289,7 @@ router.patch('/users/:id', requireSuper, async (req, res) => {
 router.post('/users/:id/reset-password', requireSuper, async (req, res) => {
   const temporary = crypto.randomBytes(6).toString('base64url');
   const { salt, hash } = hashPassword(temporary);
-  const user = await User.findByIdAndUpdate(req.params.id, { salt, hash }, { new: true })
+  const user = await User.findByIdAndUpdate(req.params.id, { salt, hash }, { returnDocument: 'after' })
     .select('displayName username email').lean();
   if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
   res.json({ temporary, email: user.email || user.username });
@@ -310,7 +310,7 @@ router.get('/errors', async (req, res) => {
 });
 router.patch('/errors/:id', async (req, res) => {
   const error = await ErrorLog.findByIdAndUpdate(req.params.id,
-    { resolved: !!req.body?.resolved }, { new: true }).lean();
+    { resolved: !!req.body?.resolved }, { returnDocument: 'after' }).lean();
   if (!error) return res.status(404).json({ error: 'Error no encontrado' });
   res.json({ id: error._id, resolved: error.resolved });
 });
@@ -426,7 +426,7 @@ router.patch('/support/:id', async (req, res) => {
     update.priority = req.body.priority;
   }
   const ticket = await SupportTicket.findByIdAndUpdate(req.params.id,
-    update, { new: true }).lean();
+    update, { returnDocument: 'after' }).lean();
   if (!ticket) return res.status(404).json({ error: 'Conversación no encontrada' });
   res.json(ticketView(ticket));
 });
@@ -440,7 +440,7 @@ router.post('/users/:id/premium', requireSuper, async (req, res) => {
           until: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
           source: 'donation' }
       : { active: false, source: '' }
-  }, { new: true }).select('displayName username premium').lean();
+  }, { returnDocument: 'after' }).select('displayName username premium').lean();
   if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
   res.json({ id: user._id, premium: user.premium });
 });
@@ -463,7 +463,7 @@ router.post('/announcements', requireSuper, async (req, res) => {
 });
 router.patch('/announcements/:id', requireSuper, async (req, res) => {
   const a = await Announcement.findByIdAndUpdate(req.params.id,
-    { active: !!req.body?.active }, { new: true }).lean();
+    { active: !!req.body?.active }, { returnDocument: 'after' }).lean();
   if (!a) return res.status(404).json({ error: 'No encontrado' });
   res.json({ id: a._id, active: a.active });
 });

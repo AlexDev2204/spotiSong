@@ -88,6 +88,78 @@ const Player = (() => {
         String(Math.floor(t)));
     } catch {}
   };
+  // Registro ligero de escucha de radios y podcasts para el Wrapped:
+  // por cuenta y en este dispositivo, minutos reales sonando y
+  // episodios empezados/terminados. Empieza a contar desde que esta
+  // versión se usa; nunca inventa cifras anteriores.
+  const listenKey = () => 'ss_listen_' + (State.user?.id || 'anon');
+  const readListen = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(listenKey()) || '{}');
+      return { radio: raw.radio || {}, podcast: raw.podcast || {} };
+    } catch { return { radio: {}, podcast: {} }; }
+  };
+  const writeListen = data => {
+    try { localStorage.setItem(listenKey(), JSON.stringify(data)); }
+    catch {}
+  };
+  const listenRadioEntry = () => {
+    if (!liveStation?.id) return null;
+    const data = readListen();
+    const id = String(liveStation.id);
+    data.radio[id] = data.radio[id] || {
+      name: String(liveStation.name || 'Emisora').slice(0, 80),
+      country: String(liveStation.country || '').slice(0, 40),
+      countrycode: String(liveStation.countrycode || '').slice(0, 2),
+      logo: String(liveStation.logo || ''),
+      seconds: 0, plays: 0, lastAt: 0
+    };
+    return { data, entry: data.radio[id] };
+  };
+  const listenPodcastEntry = () => {
+    const showId = String(podcastShow?.id ?? '').trim();
+    if (!showId || showId === 'undefined' || showId === 'null') return null;
+    const data = readListen();
+    data.podcast[showId] = data.podcast[showId] || {
+      title: String(podcastShow.title || 'Podcast').slice(0, 120),
+      author: String(podcastShow.author || '').slice(0, 80),
+      cover: String(podcastShow.cover || ''),
+      seconds: 0, started: {}, completed: {}, lastAt: 0
+    };
+    return { data, entry: data.podcast[showId] };
+  };
+  let listenTickAt = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    const delta = Math.min(15, Math.max(0, (now - listenTickAt) / 1000));
+    listenTickAt = now;
+    if (activeAudio.paused || delta <= 0) return;
+    const found = liveStation ? listenRadioEntry()
+      : podcastEpisode ? listenPodcastEntry() : null;
+    if (!found) return;
+    found.entry.seconds = Math.round((found.entry.seconds || 0) + delta);
+    found.entry.lastAt = now;
+    writeListen(found.data);
+  }, 5000);
+  const markRadioPlay = () => {
+    const found = listenRadioEntry(); if (!found) return;
+    found.entry.plays = (found.entry.plays || 0) + 1;
+    found.entry.lastAt = Date.now();
+    writeListen(found.data);
+  };
+  const markPodcastStarted = () => {
+    const found = listenPodcastEntry(); if (!found || !podcastEpisode) return;
+    found.entry.started[String(podcastEpisode.id)] = 1;
+    found.entry.lastAt = Date.now();
+    writeListen(found.data);
+  };
+  const markPodcastCompleted = () => {
+    const found = listenPodcastEntry(); if (!found || !podcastEpisode) return;
+    found.entry.started[String(podcastEpisode.id)] = 1;
+    found.entry.completed[String(podcastEpisode.id)] = 1;
+    found.entry.lastAt = Date.now();
+    writeListen(found.data);
+  };
   // Intención del usuario: distingue "pausé a propósito" de "el
   // sistema/navegador suspendió o difirió el play remoto". Solo se
   // reanuda solo (al volver a la página) si el usuario pidió play.
@@ -577,6 +649,7 @@ const Player = (() => {
     el.addEventListener('ended', () => {
       if (el !== activeAudio || liveStation || isCrossfading) return;
       if (podcastEpisode) {
+        markPodcastCompleted();
         // Terminado = completado: no reanudar al final. Sigue el
         // siguiente capítulo del listado; si era el último, para.
         try { localStorage.removeItem(podcastPosKey(podcastEpisode.id)); } catch {}
@@ -638,6 +711,7 @@ const Player = (() => {
       isCrossfading = false; preloadedTrackId = null;
       nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
       liveStation = station; liveUrl = url; liveError = false;
+      markRadioPlay();
       resetListened(null);
       activeAudio.volume = Number($('mini-volume')?.value ?? 1);
       activeAudio.src = url;
@@ -794,6 +868,7 @@ const Player = (() => {
       savePodcastPos(); emit();
     },
     get podcast() { return podcastEpisode; },
+    listenStats: readListen,
     get podcastShow() { return podcastShow; },
     get podcastError() { return podcastError; },
     // Carga un episodio sin tocar cola ni historial de canciones.
@@ -826,6 +901,7 @@ const Player = (() => {
         }, { once: true });
       }
       wantPlaying = true; podcastReloads = 0;
+      markPodcastStarted();
       savePodcastNow();
       activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
       armPodcastWatchdog();

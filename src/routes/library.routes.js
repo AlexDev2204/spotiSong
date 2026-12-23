@@ -47,7 +47,7 @@ router.patch('/playlists/:id', async (req, res) => {
     update.description = String(req.body.description).trim().slice(0, 300);
   }
   const p = await Playlist.findOneAndUpdate(
-    { _id: req.params.id, owner: req.uid }, update, { new: true }).lean();
+    { _id: req.params.id, owner: req.uid }, update, { returnDocument: 'after' }).lean();
   if (!p) return res.status(404).json({ error: 'No encontrada' });
   res.json({ id: p._id, name: p.name, description: p.description || '' });
 });
@@ -109,7 +109,7 @@ router.post('/playlists/:id/collaborators', async (req, res) => {
   if (String(guest._id) === String(req.uid)) return res.status(400).json({ error: 'Esa lista ya es tuya' });
   const p = await Playlist.findOneAndUpdate(
     { _id: req.params.id, owner: req.uid, isFavorites: false },
-    { $addToSet: { collaborators: guest._id } }, { new: true }).lean();
+    { $addToSet: { collaborators: guest._id } }, { returnDocument: 'after' }).lean();
   if (!p) return res.status(404).json({ error: 'Lista no encontrada' });
   res.json({ ok: true, collaborators: p.collaborators.length });
 });

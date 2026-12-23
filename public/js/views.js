@@ -2368,21 +2368,90 @@ const Views = {
 ,
 
   async wrapped(root) {
-    let data;
-    try { data = await api('/music/wrapped'); }
-    catch (x) {
+    let data, history = [];
+    try {
+      [data, history] = await Promise.all([
+        api('/music/wrapped'),
+        api('/library/history').catch(() => [])
+      ]);
+    } catch (x) {
       $q(root, '#wrapped-title').textContent = 'Ups';
       $q(root, '#wrapped-text').textContent = x.message;
       return;
     }
-    $q(root, '#wrapped-title').textContent = data.plays
-      ? data.minutes + ' minutos de música'
+    if (!root.isConnected) return;
+    history = Array.isArray(history) ? history : [];
+
+    // Radios y podcasts viven en este dispositivo, por cuenta:
+    // favoritos/recientes/seguidos ya existían y los minutos reales
+    // se registran desde esta versión. Nada se inventa.
+    const uid = State.user?.id || 'anon';
+    const readList = key => {
+      try {
+        const value = JSON.parse(localStorage.getItem(key) || '[]');
+        return Array.isArray(value) ? value : [];
+      } catch { return []; }
+    };
+    const listen = (() => {
+      try { return Player.listenStats(); }
+      catch { return { radio: {}, podcast: {} }; }
+    })();
+    const radioFavs = readList('ss_radio_favs_' + uid);
+    const radioRecent = readList('ss_radio_recent_' + uid);
+    const podcastFavs = PodcastStore.read('favs', State.user?.id);
+    const podcastRecent = PodcastStore.read('recent', State.user?.id);
+    const radioStats = Object.values(listen.radio || {})
+      .sort((a, b) => (b.seconds || 0) - (a.seconds || 0));
+    const podcastStats = Object.values(listen.podcast || {})
+      .map(s => ({
+        ...s,
+        startedCount: Object.keys(s.started || {}).length,
+        completedCount: Object.keys(s.completed || {}).length
+      }))
+      .sort((a, b) => (b.seconds || 0) - (a.seconds || 0) ||
+        b.startedCount - a.startedCount);
+    const radioMinutes = Math.round(
+      radioStats.reduce((sum, s) => sum + (s.seconds || 0), 0) / 60);
+    const podcastMinutes = Math.round(
+      podcastStats.reduce((sum, s) => sum + (s.seconds || 0), 0) / 60);
+    const totalMinutes = (data.minutes || 0) + radioMinutes + podcastMinutes;
+    const episodesStarted = podcastStats.reduce(
+      (sum, s) => sum + s.startedCount, 0);
+    const episodesDone = podcastStats.reduce(
+      (sum, s) => sum + s.completedCount, 0);
+    const topShow = podcastStats[0] || podcastRecent[0] || podcastFavs[0] || null;
+    const topStation = radioStats[0] || radioRecent[0] || radioFavs[0] || null;
+    const radioCountries = [...new Set(
+      [...radioStats, ...radioFavs, ...radioRecent]
+        .map(s => s.country).filter(Boolean))];
+
+    // Fuente favorita desde el historial real de canciones.
+    const sourceNames = {
+      youtube: 'YouTube', jamendo: 'Jamendo', audius: 'Audius'
+    };
+    const bySource = new Map();
+    history.forEach(t => {
+      const key = String(t?.source || '').toLowerCase();
+      if (!sourceNames[key]) return;
+      const entry = bySource.get(key) || { name: sourceNames[key], plays: 0 };
+      entry.plays++;
+      bySource.set(key, entry);
+    });
+    const sources = [...bySource.values()].sort((a, b) => b.plays - a.plays);
+    const topSource = sources[0] || null;
+
+    const hasAnything = data.plays || podcastFavs.length ||
+      podcastRecent.length || radioFavs.length || radioRecent.length ||
+      radioMinutes || podcastMinutes;
+    $q(root, '#wrapped-title').textContent = hasAnything
+      ? totalMinutes + ' minutos que te acompañaron'
       : 'Tu Wrapped está en camino';
-    $q(root, '#wrapped-text').textContent = data.plays
-      ? 'Escuchaste ' + data.plays + ' canciones de ' + data.uniqueArtists +
-        ' artistas' + (data.archetype ? '. Tu personalidad: ' +
-        data.archetype.emoji + ' ' + data.archetype.name + '.' : '.')
-      : 'Escucha música y vuelve: aquí verás tu resumen como en Spotify.';
+    $q(root, '#wrapped-text').textContent = hasAnything
+      ? 'Canciones, podcasts y radios: este es tu resumen en spotiSong' +
+        (data.archetype ? '. Tu personalidad: ' + data.archetype.emoji +
+          ' ' + data.archetype.name + '.' : '.')
+      : 'Escucha música, un podcast o tu radio favorita y vuelve: ' +
+        'aquí verás tu resumen como en Spotify.';
     const stat = (label, value) => {
       const card = el('article', 'stat-card');
       card.append(el('span', 'stat-value', String(value)),
@@ -2390,10 +2459,43 @@ const Views = {
       return card;
     };
     $q(root, '#wrapped-stats').replaceChildren(
-      stat('Escuchas', data.plays),
-      stat('Minutos', data.minutes),
-      stat('Artistas distintos', data.uniqueArtists),
-      stat('Género top', data.topGenres[0]?.name || '—'));
+      stat('Minutos en total', totalMinutes),
+      stat('Canciones', data.plays),
+      stat('Minutos de podcasts', podcastMinutes),
+      stat('Minutos de radio', radioMinutes));
+
+    const card = (emoji, title, lines, href) => {
+      const box = el(href ? 'a' : 'article', 'wrapped-card');
+      if (href) box.href = href;
+      box.append(el('span', 'wrapped-card-emoji', emoji),
+        el('b', 'wrapped-card-title', title));
+      lines.filter(Boolean).forEach(line =>
+        box.append(el('span', 'wrapped-card-line', line)));
+      return box;
+    };
+    const summary = [];
+    if (data.topArtists[0]) summary.push(card('🏆',
+      data.topArtists[0].name,
+      ['Tu artista número 1 · ' + data.topArtists[0].plays + ' veces']));
+    if (data.topTracks[0]) summary.push(card('🎵',
+      data.topTracks[0].name,
+      ['Tu canción más escuchada · ' + data.topTracks[0].plays + ' veces']));
+    if (data.topGenres[0]) summary.push(card('🎧',
+      data.topGenres[0].name, ['Tu género favorito']));
+    if (topSource) summary.push(card('💚', topSource.name,
+      ['Donde más escuchas · ' + topSource.plays + ' canciones']));
+    if (topShow) summary.push(card('🎙️', topShow.title,
+      ['Tu podcast destacado',
+       podcastMinutes ? podcastMinutes + ' minutos de podcasts' : '']));
+    if (topStation) summary.push(card('📻', topStation.name,
+      ['Tu emisora destacada',
+       radioMinutes ? radioMinutes + ' minutos de radio en vivo' : '']));
+    $q(root, '#wrapped-summary').replaceChildren(...(summary.length
+      ? summary
+      : [card('✨', 'Tu resumen empieza hoy',
+          ['Escucha algo y esta tarjeta se llenará de tus favoritos'],
+          '#/home')]));
+
     const list = items => items.length
       ? items.map((item, i) => {
           const row = el('div', 'persona-row');
@@ -2405,21 +2507,90 @@ const Views = {
       : [el('p', 'muted', 'Aún sin datos.')];
     $q(root, '#wrapped-artists').replaceChildren(...list(data.topArtists));
     $q(root, '#wrapped-tracks').replaceChildren(...list(data.topTracks));
+
+    $q(root, '#wrapped-podcasts').replaceChildren(topShow
+      ? card('🎙️', topShow.title, [
+          topShow.author || '',
+          podcastMinutes ? podcastMinutes + ' minutos escuchados' : '',
+          episodesStarted
+            ? episodesStarted + ' episodios empezados' +
+              (episodesDone ? ' · ' + episodesDone + ' terminados' : '')
+            : '',
+          podcastFavs.length
+            ? 'Sigues ' + podcastFavs.length +
+              (podcastFavs.length === 1 ? ' programa' : ' programas')
+            : ''
+        ], '#/podcasts')
+      : card('🎙️', 'Este año descubre podcasts',
+          ['Programas para cada momento, episodio a episodio'],
+          '#/podcasts'));
+    $q(root, '#wrapped-radios').replaceChildren(topStation
+      ? card('📻', topStation.name, [
+          topStation.country || '',
+          radioMinutes ? radioMinutes + ' minutos en directo' : '',
+          radioFavs.length
+            ? radioFavs.length +
+              (radioFavs.length === 1
+                ? ' emisora favorita' : ' emisoras favoritas')
+            : '',
+          radioCountries.length > 1
+            ? 'Escuchaste radios de ' + radioCountries.length + ' países'
+            : ''
+        ], '#/radios')
+      : card('📻', 'Este año descubre la radio en vivo',
+          ['Emisoras de España, Colombia y el mundo, en directo'],
+          '#/radios'));
+
+    const finalLines = [
+      data.topArtists[0]
+        ? '🎵 Artista top: ' + data.topArtists[0].name : '',
+      topShow ? '🎙️ Podcast destacado: ' + topShow.title : '',
+      topStation ? '📻 Emisora destacada: ' + topStation.name : '',
+      data.archetype
+        ? data.archetype.emoji + ' ' + data.archetype.name : ''
+    ].filter(Boolean);
+    const final = el('article', 'wrapped-final-card');
+    final.append(el('span', 'wrapped-card-emoji', '✨'),
+      el('b', 'wrapped-final-title',
+        totalMinutes + ' minutos en spotiSong'));
+    (finalLines.length ? finalLines
+      : ['Tu historia acaba de empezar. A escuchar.'])
+      .forEach(line => final.append(el('span', 'wrapped-card-line', line)));
+    $q(root, '#wrapped-final').replaceChildren(final);
+
     $q(root, '#wrapped-story').onclick = () => {
       const slides = [
-        { k: 'Tu spotiSong Wrapped', h: data.minutes + ' minutos',
-          p: 'de música que te acompañó' },
+        { k: 'Tu spotiSong Wrapped', h: totalMinutes + ' minutos',
+          p: 'de canciones, podcasts y radios que te acompañaron' },
         { k: 'Escuchaste', h: data.plays + ' canciones',
           p: 'de ' + data.uniqueArtists + ' artistas distintos' },
         { k: 'Tu artista número 1', h: data.topArtists[0]?.name || '—',
           p: data.topArtists[0] ? data.topArtists[0].plays + ' veces' : '' },
         { k: 'Tus canciones top', list: data.topTracks.slice(0, 5) },
         { k: 'Tus artistas top', list: data.topArtists.slice(0, 5) },
+        topShow
+          ? { k: '🎙️ Tus podcasts', h: topShow.title,
+              p: [podcastMinutes ? podcastMinutes + ' minutos' : '',
+                  episodesStarted
+                    ? episodesStarted + ' episodios empezados' : '',
+                  podcastFavs.length
+                    ? 'sigues ' + podcastFavs.length + ' programas' : '']
+                .filter(Boolean).join(' · ') || 'Tu programa destacado' }
+          : { k: '🎙️ Tus podcasts', h: 'Descubre podcasts',
+              p: 'Este año, un programa para cada momento' },
+        topStation
+          ? { k: '📻 Tus radios', h: topStation.name,
+              p: [radioMinutes ? radioMinutes + ' minutos en directo' : '',
+                  radioCountries.length > 1
+                    ? radioCountries.length + ' países' : '']
+                .filter(Boolean).join(' · ') || 'Tu emisora destacada' }
+          : { k: '📻 Tus radios', h: 'Descubre la radio en vivo',
+              p: 'Emisoras de todo el mundo, en directo' },
         { k: 'Tu personalidad', h: data.archetype
             ? data.archetype.emoji + ' ' + data.archetype.name : 'Alma ecléctica',
           p: 'Género top: ' + (data.topGenres[0]?.name || '—') },
-        { k: 'Gracias por escuchar', h: 'spotiSong 💚',
-          p: 'Comparte tu Wrapped con quien quieras' }
+        { k: 'Tu año en spotiSong', h: totalMinutes + ' minutos 💚',
+          p: finalLines.join(' · ') || 'Gracias por escuchar' }
       ];
       const box = $q(root, '#wrapped-story-box');
       const slide = $q(root, '#story-slide');
@@ -2470,9 +2641,13 @@ const Views = {
       show();
     };
     $q(root, '#wrapped-share').onclick = async () => {
-      const text = 'Mi spotiSong Wrapped ✨ ' + data.minutes + ' minutos, ' +
-        data.plays + ' canciones' +
+      const text = 'Mi spotiSong Wrapped ✨ ' + totalMinutes +
+        ' minutos, ' + data.plays + ' canciones' +
+        (podcastMinutes ? ', ' + podcastMinutes + ' minutos de podcasts' : '') +
+        (radioMinutes ? ', ' + radioMinutes + ' minutos de radio' : '') +
         (data.topArtists[0] ? ', artista top: ' + data.topArtists[0].name : '') +
+        (topShow ? ', podcast destacado: ' + topShow.title : '') +
+        (topStation ? ', emisora destacada: ' + topStation.name : '') +
         (data.archetype ? '. Soy ' + data.archetype.emoji + ' ' + data.archetype.name : '');
       try {
         if (navigator.share) await navigator.share({ title: 'Mi Wrapped', text });

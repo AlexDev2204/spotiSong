@@ -40,7 +40,7 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 - Actividad de tus amigos, duelos de canciones y concursos para votar por tus artistas favoritos.
 
 ### 🎉 Wrapped
-- Tu resumen musical en formato historia animada: minutos escuchados, canciones y artistas que marcaron tu año.
+- Tu resumen en formato historia animada: minutos en total, lo más escuchado, tus canciones y artistas, tu podcast destacado, tu emisora favorita y la tarjeta final de tu año en spotiSong, lista para compartir.
 
 ### 🎨 A tu manera
 - 7 idiomas, temas y colores por usuario, y una experiencia pensada para el móvil: menú que se abre deslizando, botones cómodos y diseño que se adapta a tu pantalla.
