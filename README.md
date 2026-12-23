@@ -20,8 +20,8 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 - Añádelas a tus listas y favoritos como cualquier otra canción, con el crédito del artista y su enlace en Jamendo siempre visibles.
 
 ### 🎙️ Podcasts
-- Programas de España y Colombia con los más escuchados, buscador y detalle de cada programa con sus episodios.
-- Sigue tus programas favoritos y ten a mano los que escuchaste hace poco.
+- Programas de 18 países, de España y Colombia a México, Argentina o Estados Unidos, con los más escuchados por país y categoría: comedia, noticias, deportes, historia, crímenes reales y mucho más.
+- Sigue tus programas favoritos, ordenados por categoría en tu lista de Siguiendo, y ten a mano los que escuchaste hace poco. Los capítulos se abren dentro de cada programa.
 - Cada episodio recuerda dónde lo dejaste y continúa desde ahí, con saltos de −15/+30 segundos, velocidad ajustable de 0,75× a 2× y siguiente capítulo automático al terminar. Toca la carátula en el reproductor para verla a pantalla completa.
 
 ### 📻 Radios en vivo
@@ -72,7 +72,7 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 
 ## 🆕 Novedades
 
-- **Jamendo y Podcasts**: música independiente on-demand y una sección completa de podcasts de España y Colombia, con seguir programas, reanudación de episodios, saltos y velocidad de reproducción.
+- **Jamendo y Podcasts**: música independiente on-demand y una sección completa de podcasts de 18 países con categorías, con seguir programas, reanudación de episodios, saltos y velocidad de reproducción.
 - **Búsqueda en cada sección y carátula ampliable**: cada rincón de la app busca lo suyo sin barras duplicadas, y tocando la carátula del reproductor la ves a pantalla completa.
 - **Radios en vivo**: emisoras de España, Colombia y el mundo con búsqueda, géneros, favoritas y recientes.
 - **Caché automática**: tus canciones se guardan en el dispositivo para sonar al instante la próxima vez.

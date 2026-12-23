@@ -1,38 +1,57 @@
 <div class="podcasts-view">
   <header class="radios-head">
     <h1>Podcasts</h1>
-    <p class="muted">Programas de España y Colombia. Toca uno para ver
-      sus episodios y escucharlos donde los dejaste.</p>
+    <p class="muted">Programas para cada momento. Sigue tus favoritos
+      y escucha cada episodio donde lo dejaste.</p>
   </header>
 
-  <input type="search" id="podcast-q" class="radio-search"
-    placeholder="Buscar un podcast…" aria-label="Buscar un podcast"
-    autocomplete="off">
+  <div id="podcast-browse">
+    <input type="search" id="podcast-q" class="radio-search"
+      placeholder="Buscar un podcast…" aria-label="Buscar un podcast"
+      autocomplete="off">
 
-  <div class="chips radio-countries" role="tablist" aria-label="País">
-    <button class="chip on" type="button" data-pcountry="ES" role="tab"
-      aria-selected="true">🇪🇸 España</button>
-    <button class="chip" type="button" data-pcountry="CO" role="tab"
-      aria-selected="false">🇨🇴 Colombia</button>
+    <div class="chips radio-modes" role="tablist" aria-label="Listado">
+      <button class="chip on" type="button" data-pmode="top" role="tab"
+        aria-selected="true">🔥 Más escuchados</button>
+      <button class="chip" type="button" data-pmode="favs" role="tab"
+        aria-selected="false">♥ Siguiendo</button>
+      <button class="chip" type="button" data-pmode="recent" role="tab"
+        aria-selected="false">Recientes</button>
+    </div>
+
+    <div class="podcast-filters" id="podcast-filters">
+      <label class="radio-country-select">
+        <span class="sr-only">País</span>
+        <select id="podcast-country" aria-label="País de los podcasts">
+          <option value="ES">🇪🇸 España</option>
+          <option value="CO">🇨🇴 Colombia</option>
+          <option value="MX">🇲🇽 México</option>
+          <option value="AR">🇦🇷 Argentina</option>
+          <option value="CL">🇨🇱 Chile</option>
+          <option value="PE">🇵🇪 Perú</option>
+          <option value="VE">🇻🇪 Venezuela</option>
+          <option value="EC">🇪🇨 Ecuador</option>
+          <option value="GT">🇬🇹 Guatemala</option>
+          <option value="US">🇺🇸 Estados Unidos</option>
+          <option value="GB">🇬🇧 Reino Unido</option>
+          <option value="BR">🇧🇷 Brasil</option>
+          <option value="PT">🇵🇹 Portugal</option>
+          <option value="FR">🇫🇷 Francia</option>
+          <option value="DE">🇩🇪 Alemania</option>
+          <option value="IT">🇮🇹 Italia</option>
+          <option value="CA">🇨🇦 Canadá</option>
+          <option value="AU">🇦🇺 Australia</option>
+        </select>
+      </label>
+      <div class="chips radio-genres podcast-genres" id="podcast-genres"
+        role="tablist" aria-label="Categoría"></div>
+    </div>
+
+    <p id="podcast-status" class="muted radio-status" role="status"></p>
+    <div id="podcast-list" class="radio-grid"></div>
+    <p id="podcast-empty" class="muted radio-empty hidden"></p>
   </div>
-
-  <div class="chips radio-modes" role="tablist" aria-label="Listado">
-    <button class="chip on" type="button" data-pmode="top" role="tab"
-      aria-selected="true">🔥 Más escuchados</button>
-    <button class="chip" type="button" data-pmode="favs" role="tab"
-      aria-selected="false">♥ Siguiendo</button>
-    <button class="chip" type="button" data-pmode="recent" role="tab"
-      aria-selected="false">Recientes</button>
-  </div>
-
-  <p id="podcast-status" class="muted radio-status" role="status"></p>
-  <div id="podcast-list" class="radio-grid"></div>
-  <p id="podcast-empty" class="muted radio-empty hidden"></p>
 
   <section id="podcast-detail" class="podcast-detail hidden"
     aria-label="Detalle del podcast"></section>
-
-  <p class="muted radio-source">Catálogo de Apple Podcasts (iTunes) y
-    episodios desde el RSS de cada programa: el audio llega directo
-    del origen, sin realojarlo.</p>
 </div>

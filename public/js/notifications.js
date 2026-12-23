@@ -125,7 +125,7 @@ const Notifications = (() => {
     if (Date.now() - lastOf('support') > 7 * DAY) {
       push({ type: 'support', title: 'Ayuda a mantener spotiSong',
         body: config.supportMessage ||
-          'Puedes ayudar a mantener el servicio donando aquí. Cada aporte cuenta para los servidores.',
+          'Puedes ayudar a mantener spotiSong donando aquí. Cada aporte cuenta.',
         actionLabel: 'Donar aquí',
         actionHref: '#donar',
         external: false });

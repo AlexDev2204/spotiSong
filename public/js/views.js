@@ -339,6 +339,11 @@ const PodcastStore = {
   write(kind, userId, items) {
     const clean = this.normalize(items).slice(0, 200);
     localStorage.setItem(this.key(kind, userId), JSON.stringify(clean));
+    // La lista anónima ya quedó fusionada en la de la cuenta: se
+    // consume para que dejar de seguir no resucite al leer.
+    if (userId) {
+      try { localStorage.removeItem(this.key(kind, null)); } catch {}
+    }
     return clean;
   },
   // Devuelve { items, followed } o null si el programa no tiene ID válido.
@@ -2539,32 +2544,48 @@ const Views = {
   },
 
   async podcasts(root) {
+    const browse = $q(root, '#podcast-browse');
     const input = $q(root, '#podcast-q');
     const list = $q(root, '#podcast-list');
     const status = $q(root, '#podcast-status');
     const empty = $q(root, '#podcast-empty');
     const detail = $q(root, '#podcast-detail');
-    // Pestaña y país se recuerdan por cuenta: al actualizar la página
-    // estando en Siguiendo, sigues en Siguiendo (antes volvía a Más
-    // escuchados y parecía que tus programas habían desaparecido).
+    const filters = $q(root, '#podcast-filters');
+    const countrySel = $q(root, '#podcast-country');
+    const genreBox = $q(root, '#podcast-genres');
+    const COUNTRY_NAMES = { ES: 'España', CO: 'Colombia', MX: 'México',
+      AR: 'Argentina', CL: 'Chile', PE: 'Perú', VE: 'Venezuela',
+      EC: 'Ecuador', GT: 'Guatemala', US: 'Estados Unidos',
+      GB: 'Reino Unido', BR: 'Brasil', PT: 'Portugal', FR: 'Francia',
+      DE: 'Alemania', IT: 'Italia', CA: 'Canadá', AU: 'Australia' };
+    const GENRES = [[0, 'Todo'], [1303, 'Comedia'], [1489, 'Noticias'],
+      [1545, 'Deportes'], [1487, 'Historia'], [1488, 'Crímenes reales'],
+      [1321, 'Negocios'], [1318, 'Tecnología'], [1512, 'Salud'],
+      [1310, 'Música'], [1324, 'Sociedad y cultura'],
+      [1304, 'Educación'], [1533, 'Ciencia'], [1301, 'Arte'],
+      [1483, 'Ficción'], [1305, 'Familia'], [1309, 'Cine y TV'],
+      [1314, 'Religión']];
+    // Pestaña, país y categoría se recuerdan por cuenta: al actualizar
+    // estando en Siguiendo, sigues en Siguiendo.
     const uiKey = 'ss_podcast_ui_' + (State.user?.id || 'anon');
     let savedUi = {};
     try { savedUi = JSON.parse(localStorage.getItem(uiKey) || '{}'); }
     catch { savedUi = {}; }
-    let country = savedUi.country === 'CO' ? 'CO' : 'ES';
+    let country = COUNTRY_NAMES[savedUi.country] ? savedUi.country : 'ES';
+    let genre = GENRES.some(([id]) => id === Number(savedUi.genre))
+      ? Number(savedUi.genre) : 0;
     let mode = ['top', 'favs', 'recent'].includes(savedUi.mode)
       ? savedUi.mode : 'top';
     const saveUi = () => {
       try {
-        localStorage.setItem(uiKey, JSON.stringify({ mode, country }));
+        localStorage.setItem(uiKey,
+          JSON.stringify({ mode, country, genre }));
       } catch {}
     };
     let seq = 0, timer = null;
     let currentShows = [];
-    let openShowData = null; // { show, episodes }
+    let openShowData = null; // { show, episodes } solo en detalle
 
-    // Siguiendo y recientes: solo en este dispositivo y por cuenta,
-    // como las radios; no tocan biblioteca ni historial de canciones.
     const readStore = kind => PodcastStore.read(kind, State.user?.id);
     const writeStore = (kind, items) => {
       try { return PodcastStore.write(kind, State.user?.id, items); }
@@ -2585,12 +2606,24 @@ const Views = {
         chip.classList.toggle('on', on);
         chip.setAttribute('aria-selected', String(on));
       });
-      root.querySelectorAll('[data-pcountry]').forEach(chip => {
-        const on = chip.dataset.pcountry === country;
+      countrySel.value = country;
+      genreBox.querySelectorAll('[data-pgenre]').forEach(chip => {
+        const on = Number(chip.dataset.pgenre) === genre;
         chip.classList.toggle('on', on);
         chip.setAttribute('aria-selected', String(on));
       });
+      // País y categoría solo filtran el catálogo; en tu lista manda
+      // el buscador, sin filtros que escondan programas seguidos.
+      filters.classList.toggle('hidden', mode !== 'top');
     };
+    genreBox.replaceChildren(...GENRES.map(([id, label]) => {
+      const chip = el('button', 'chip', label);
+      chip.type = 'button';
+      chip.dataset.pgenre = String(id);
+      chip.setAttribute('role', 'tab');
+      chip.onclick = () => { genre = id; saveUi(); load(); };
+      return chip;
+    }));
     const showEmpty = text => {
       empty.textContent = text;
       empty.classList.toggle('hidden', !text);
@@ -2600,8 +2633,6 @@ const Views = {
       const card = el('article', 'radio-card podcast-card');
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
-      card.classList.toggle('on',
-        openShowData?.show?.id === show.id);
       card.setAttribute('aria-label', 'Ver episodios de ' + show.title);
       const coverWrap = el('div', 'radio-logo');
       const img = el('img');
@@ -2618,11 +2649,13 @@ const Views = {
       if (detailLine) {
         meta.append(el('span', 'muted radio-detail', detailLine));
       }
+      const followed = isFollowed(show.id);
       const fav = el('button',
-        'radio-fav' + (isFollowed(show.id) ? ' liked' : ''),
-        isFollowed(show.id) ? '♥' : '♡');
+        'radio-fav' + (followed ? ' liked' : ''),
+        followed ? '♥' : '♡');
       fav.type = 'button';
-      fav.setAttribute('aria-label', (isFollowed(show.id)
+      fav.dataset.followId = String(show.id);
+      fav.setAttribute('aria-label', (followed
         ? 'Dejar de seguir: ' : 'Seguir: ') + show.title);
       fav.onclick = e => {
         e.stopPropagation();
@@ -2640,18 +2673,40 @@ const Views = {
       };
       return card;
     };
-    const paintCards = () =>
-      list.replaceChildren(...currentShows.map(showCard));
+    const paintCards = () => {
+      if (mode !== 'favs') {
+        list.replaceChildren(...currentShows.map(showCard));
+        return;
+      }
+      // Siguiendo: solo tarjetas de programas, agrupadas por categoría
+      // y en orden alfabético. Los capítulos viven en el detalle.
+      const groups = new Map();
+      for (const show of currentShows) {
+        const key = show.genre || 'Otros';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(show);
+      }
+      const nodes = [];
+      for (const key of [...groups.keys()].sort((a, b) =>
+          a.localeCompare(b, 'es'))) {
+        nodes.push(el('h3', 'podcast-group', key));
+        nodes.push(...groups.get(key)
+          .sort((a, b) => a.title.localeCompare(b.title, 'es'))
+          .map(showCard));
+      }
+      list.replaceChildren(...nodes);
+    };
 
-    let lastToggleAt = 0;
+    // Seguir/dejar de seguir SIN repintar ni reordenar la lista: el
+    // botón bajo el dedo sigue siendo el mismo programa, así un toque
+    // fantasma no puede caer sobre el corazón de otro y quitarlo.
+    // Solo se actualizan los corazones de ese programa, en el sitio.
+    const lastToggleById = new Map();
     function toggleFollow(show) {
-      // Al seguir, la lista se repinta y el programa nuevo pasa arriba:
-      // un toque fantasma del mismo gesto podía caer sobre el corazón
-      // de otro programa ya seguido y quitarlo. Se ignora cualquier
-      // segundo toggle en 800 ms.
+      const id = String(show?.id ?? '');
       const now = Date.now();
-      if (now - lastToggleAt < 800) return;
-      lastToggleAt = now;
+      if (now - (lastToggleById.get(id) || 0) < 800) return;
+      lastToggleById.set(id, now);
       let result = null;
       try { result = PodcastStore.toggle(State.user?.id, show); }
       catch { /* almacenamiento lleno: se avisa abajo */ }
@@ -2661,8 +2716,15 @@ const Views = {
       }
       toast(result.followed ? 'Siguiendo ' + show.title
         : 'Dejaste de seguir ' + show.title);
-      if (mode === 'favs') load();
-      else { paintCards(); paintDetail(); }
+      root.querySelectorAll('[data-follow-id]').forEach(btn => {
+        if (btn.dataset.followId !== id) return;
+        btn.classList.toggle('liked', result.followed);
+        btn.textContent = btn.classList.contains('detail-btn')
+          ? (result.followed ? '♥ Siguiendo' : '♡ Seguir')
+          : (result.followed ? '♥' : '♡');
+        btn.setAttribute('aria-label', (result.followed
+          ? 'Dejar de seguir: ' : 'Seguir: ') + show.title);
+      });
     }
 
     const fmtDate = iso => {
@@ -2692,10 +2754,20 @@ const Views = {
       paintDetail();
     }
 
+    function closeDetail() {
+      openShowData = null;
+      detail.classList.add('hidden');
+      detail.replaceChildren();
+      browse.classList.remove('hidden');
+    }
+
     function paintDetail() {
-      if (!openShowData) { detail.classList.add('hidden'); return; }
+      if (!openShowData) return;
       const { show, episodes } = openShowData;
-      detail.classList.remove('hidden');
+      const back = el('button', 'btn ghost detail-btn podcast-back',
+        '← Volver a podcasts');
+      back.type = 'button';
+      back.onclick = () => { closeDetail(); load(); };
       const head = el('div', 'podcast-head');
       const img = el('img', 'podcast-cover');
       img.alt = ''; img.referrerPolicy = 'no-referrer';
@@ -2708,19 +2780,21 @@ const Views = {
         info.append(el('p', 'muted podcast-desc', show.description));
       }
       const actions = el('div', 'detail-actions');
+      const followed = isFollowed(show.id);
       const follow = el('button', 'btn detail-btn',
-        isFollowed(show.id) ? '♥ Siguiendo' : '♡ Seguir');
+        followed ? '♥ Siguiendo' : '♡ Seguir');
       follow.type = 'button';
+      follow.dataset.followId = String(show.id);
       follow.onclick = () => toggleFollow(show);
       actions.append(follow);
       info.append(actions);
       head.append(img, info);
 
-      const nodes = [head];
+      const nodes = [back, head];
       const listBox = el('div', 'podcast-episodes');
       if (!episodes.length) {
         listBox.append(el('p', 'muted radio-empty',
-          'Este programa no publica episodios en su RSS ahora mismo.'));
+          'Este programa no tiene episodios disponibles ahora mismo.'));
       }
       episodes.forEach(episode => {
         const row = el('article', 'podcast-episode' +
@@ -2755,21 +2829,27 @@ const Views = {
     async function openShow(show) {
       const my = ++seq;
       openShowData = { show, episodes: [] };
+      // El detalle es su propia pantalla: el listado (y Siguiendo)
+      // nunca muestra capítulos desplegados.
+      browse.classList.add('hidden');
       detail.classList.remove('hidden');
       detail.replaceChildren(el('p', 'muted radio-status',
         'Cargando episodios de ' + show.title + '…'));
-      paintCards();
-      detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      root.scrollIntoView({ behavior: 'smooth', block: 'start' });
       try {
         const data = await api('/podcasts/show/' +
           encodeURIComponent(show.id) + '?country=' +
           encodeURIComponent(show.country || country));
-        if (my !== seq || !root.isConnected) return;
+        if (my !== seq || !root.isConnected || !openShowData) return;
         openShowData = data;
-        paintDetail(); paintCards();
+        paintDetail();
       } catch {
-        if (my !== seq || !root.isConnected) return;
-        detail.replaceChildren(el('p', 'muted radio-empty',
+        if (my !== seq || !root.isConnected || !openShowData) return;
+        const back = el('button', 'btn ghost detail-btn podcast-back',
+          '← Volver a podcasts');
+        back.type = 'button';
+        back.onclick = () => { closeDetail(); load(); };
+        detail.replaceChildren(back, el('p', 'muted radio-empty',
           'No se pudieron cargar los episodios de ' + show.title +
           '. Prueba con otro programa.'));
       }
@@ -2777,16 +2857,14 @@ const Views = {
 
     async function load() {
       const my = ++seq;
+      closeDetail();
       paintModes();
       const q = input.value.trim();
       if (mode !== 'top') {
-        // En Siguiendo/Recientes la búsqueda filtra tu lista, no
-        // salta al catálogo: si no, parecía que tus programas
-        // seguidos habían desaparecido.
         const saved = readStore(mode === 'favs' ? 'favs' : 'recent');
         const needle = q.toLowerCase();
         currentShows = needle
-          ? saved.filter(s => (s.title + ' ' + s.author)
+          ? saved.filter(s => (s.title + ' ' + s.author + ' ' + s.genre)
               .toLowerCase().includes(needle))
           : saved;
         status.textContent = mode === 'favs'
@@ -2799,6 +2877,7 @@ const Views = {
         paintCards();
         return;
       }
+      const genreLabel = GENRES.find(([id]) => id === genre)?.[1];
       status.textContent = q
         ? 'Buscando «' + q + '»…'
         : 'Cargando los más escuchados…';
@@ -2806,17 +2885,18 @@ const Views = {
         () => el('div', 'skeleton radio-skeleton')));
       showEmpty('');
       try {
+        const genreQs = genre ? '&genre=' + genre : '';
         const data = q
           ? await api('/podcasts/search?q=' + encodeURIComponent(q) +
-              '&country=' + country + '&limit=30')
-          : await api('/podcasts/top?country=' + country + '&limit=30');
+              '&country=' + country + '&limit=30' + genreQs)
+          : await api('/podcasts/top?country=' + country +
+              '&limit=30' + genreQs);
         if (my !== seq || !root.isConnected) return;
         currentShows = data.shows || [];
         status.textContent = q
-          ? 'Resultados para «' + q + '» en ' +
-            (country === 'ES' ? 'España' : 'Colombia')
-          : 'Los más escuchados en ' +
-            (country === 'ES' ? 'España' : 'Colombia');
+          ? 'Resultados para «' + q + '» en ' + COUNTRY_NAMES[country]
+          : (genre ? genreLabel + ' · ' : '') +
+            'Los más escuchados en ' + COUNTRY_NAMES[country];
         showEmpty(currentShows.length ? ''
           : 'No se encontraron podcasts con esa búsqueda.');
         paintCards();
@@ -2830,11 +2910,9 @@ const Views = {
       }
     }
 
-    root.querySelectorAll('[data-pcountry]').forEach(chip => {
-      chip.onclick = () => {
-        country = chip.dataset.pcountry; saveUi(); load();
-      };
-    });
+    countrySel.onchange = () => {
+      country = countrySel.value; saveUi(); load();
+    };
     root.querySelectorAll('[data-pmode]').forEach(chip => {
       chip.onclick = () => { mode = chip.dataset.pmode; saveUi(); load(); };
     });

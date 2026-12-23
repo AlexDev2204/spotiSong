@@ -9,13 +9,18 @@ const { Readable } = require('stream');
 const { requireAuth } = require('../middleware/auth');
 const podcasts = require('../services/podcast.service');
 
-const countryOf = req =>
-  ['ES', 'CO'].includes(String(req.query.country || '').toUpperCase())
-    ? String(req.query.country).toUpperCase() : 'ES';
+const countryOf = req => {
+  const cc = String(req.query.country || '').toUpperCase();
+  return podcasts.COUNTRIES.has(cc) ? cc : 'ES';
+};
+const genreOf = req => {
+  const gid = Number(req.query.genre) || 0;
+  return podcasts.GENRES.has(gid) ? gid : 0;
+};
 
 router.get('/top', requireAuth, async (req, res) => {
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
-  try { res.json(await podcasts.top(countryOf(req), limit)); }
+  try { res.json(await podcasts.top(countryOf(req), limit, genreOf(req))); }
   catch (e) {
     console.error('podcast top error:', e.message);
     res.status(502).json({ error: 'No se pudieron cargar los podcasts' });
@@ -26,7 +31,7 @@ router.get('/search', requireAuth, async (req, res) => {
   const q = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
   if (!q) return res.json({ shows: [] });
-  try { res.json(await podcasts.search(q, countryOf(req), limit)); }
+  try { res.json(await podcasts.search(q, countryOf(req), limit, genreOf(req))); }
   catch (e) {
     console.error('podcast search error:', e.message);
     res.status(502).json({ error: 'No se pudo buscar podcasts' });

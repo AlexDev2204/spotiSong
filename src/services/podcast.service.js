@@ -14,7 +14,15 @@ const UA = 'spotiSong/1.0 (podcasts; contacto: soporte en la app)';
 const TIMEOUT_MS = 10000;
 const MAX_FEED_BYTES = 3 * 1024 * 1024;
 const MAX_EPISODES = 100;
-const COUNTRIES = new Set(['ES', 'CO']);
+const COUNTRIES = new Set(['ES','CO','MX','AR','CL','PE','VE','EC',
+  'GT','US','GB','BR','PT','FR','DE','IT','CA','AU']);
+exports.COUNTRIES = COUNTRIES;
+// Categorías principales del catálogo (IDs verificados con llamadas
+// reales al top por género y a la búsqueda con genreId).
+const GENRES = new Set([1303,1489,1545,1487,1488,1321,1318,1512,
+  1310,1324,1304,1533,1301,1483,1305,1309,1314]);
+exports.GENRES = GENRES;
+const genreOf = g => GENRES.has(Number(g)) ? Number(g) : 0;
 
 const cache = new Map();
 function cached(key, ttl, loader) {
@@ -66,13 +74,15 @@ async function itunes(path) {
   return r.json();
 }
 
-exports.search = (q, country, limit) => {
+exports.search = (q, country, limit, genre) => {
   const cc = COUNTRIES.has(country) ? country : 'ES';
-  const key = ['search', cc, q.toLowerCase(), limit].join('|');
+  const gid = genreOf(genre);
+  const key = ['search', cc, q.toLowerCase(), limit, gid].join('|');
   return cached(key, 15 * 60e3, async () => {
     const qs = new URLSearchParams({
       term: q, country: cc, media: 'podcast', entity: 'podcast',
-      limit: String(limit)
+      limit: String(limit),
+      ...(gid ? { genreId: String(gid) } : {})
     });
     const data = await itunes('/search?' + qs);
     const seen = new Set();
@@ -84,12 +94,14 @@ exports.search = (q, country, limit) => {
 };
 
 // Top del país: lista de iTunes + lookup por lotes para obtener feedUrl.
-exports.top = (country, limit) => {
+exports.top = (country, limit, genre) => {
   const cc = COUNTRIES.has(country) ? country : 'ES';
-  const key = 'top|' + cc + '|' + limit;
+  const gid = genreOf(genre);
+  const key = 'top|' + cc + '|' + limit + '|' + gid;
   return cached(key, 30 * 60e3, async () => {
     const data = await itunes('/' + cc.toLowerCase() +
-      '/rss/toppodcasts/limit=' + limit + '/json');
+      '/rss/toppodcasts/limit=' + limit +
+      (gid ? '/genre=' + gid : '') + '/json');
     const entries = data?.feed?.entry;
     const ids = (Array.isArray(entries) ? entries : [entries])
       .map(e => String(e?.id?.attributes?.['im:id'] || ''))
