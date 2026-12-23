@@ -34,6 +34,8 @@ const I18n = (() => {
   "Siguiendo": "Following",
   "Recientes": "Recent",
   "Buscar en Jamendo…": "Search Jamendo…",
+  "Descubre independiente llega muy pronto": "Discover independent is coming very soon",
+  "Estamos preparando esta sección para ti. Vuelve en un rato y a escuchar.": "We're getting this section ready for you. Come back in a bit and press play.",
   "Buscar un podcast…": "Search a podcast…",
   "España": "Spain",
   "Colombia": "Colombia",

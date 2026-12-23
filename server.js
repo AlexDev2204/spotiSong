@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const jamendo = require('./src/services/jamendo.service');
 
 const app = express();
 app.use(cors());
@@ -36,7 +37,11 @@ let server;
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => console.log('Conectado a BD'))
   .then(() => {
-    server = app.listen(PORT, () => console.log(`spotiSong en http://localhost:${PORT}`));
+    server = app.listen(PORT, () => {
+      console.log(`spotiSong en http://localhost:${PORT}`);
+      // Solo booleano para diagnóstico en logs: nunca el valor.
+      console.log(`Jamendo: configurado ${jamendo.configured() ? 'sí' : 'no'}`);
+    });
   })
   .catch(e => { console.error('Error conectando a MongoDB:', e.message); process.exit(1); });
 
