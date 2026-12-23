@@ -20,6 +20,12 @@ const Player = (() => {
   // Duración real de la canción: el stream de YouTube a veces trae minutos
   // de silencio al final; los metadatos de la pista mandan.
   const effectiveDuration = () => {
+    if (podcastEpisode) {
+      const meta = Number(podcastEpisode.duration) || 0;
+      const real = isFinite(activeAudio.duration) && activeAudio.duration > 0
+        ? activeAudio.duration : 0;
+      return real || meta;
+    }
     const meta = Number(State.current?.duration) || 0;
     const real = isFinite(activeAudio.duration) && activeAudio.duration > 0
       ? activeAudio.duration : 0;
@@ -32,6 +38,22 @@ const Player = (() => {
   // No entra en cola, historial, caché ni descargas; al reproducir
   // una canción se sale del modo y todo vuelve a la normalidad.
   let liveStation = null, liveUrl = '', liveError = false;
+  // Podcast: modo episodio separado de la cola de canciones.
+  // Sin cola, caché ni descargas; guarda la posición por cuenta y
+  // episodio en este dispositivo para reanudar donde ibas.
+  let podcastEpisode = null, podcastShow = null, podcastError = false;
+  const podcastPosKey = id => 'ss_podcast_pos_' +
+    (State.user?.id || 'anon') + '_' + id;
+  const savePodcastPos = () => {
+    if (!podcastEpisode) return;
+    try {
+      const t = activeAudio.currentTime || 0;
+      const d = podcastEpisode.duration || activeAudio.duration || 0;
+      if (d && t > d - 10) localStorage.removeItem(podcastPosKey(podcastEpisode.id));
+      else if (t > 5) localStorage.setItem(podcastPosKey(podcastEpisode.id),
+        String(Math.floor(t)));
+    } catch {}
+  };
   let crossfadeTimer = null;
   let shuffle = localStorage.getItem('ss_shuffle') === '1';
   let djMode = localStorage.getItem('ss_dj') === '1';
@@ -67,6 +89,11 @@ const Player = (() => {
   let lastSave = 0;
   let lastAdvanceAt = Date.now(), lastTimeSeen = 0;
 
+  // Jamendo suena directo desde su origen (licencia: sin caché ni
+  // descarga); el resto resuelve por el servidor como siempre.
+  const trackStreamUrl = track =>
+    track?.source === 'jamendo' && /^https:\/\//i.test(track.streamUrl || '')
+      ? track.streamUrl : streamUrl(track.id);
   const streamUrl = id => '/api/music/stream/' + encodeURIComponent(id) +
     '?token=' + encodeURIComponent(State.token || '') +
     '&q=' + encodeURIComponent(State.user?.settings?.audioQuality || 'normal');
@@ -79,7 +106,7 @@ const Player = (() => {
   async function setAudioSource(audio, track) {
     const seq = (sourceSeq.get(audio) || 0) + 1;
     sourceSeq.set(audio, seq);
-    const cached = window.AudioCache
+    const cached = window.AudioCache && track.source !== 'jamendo'
       ? await AudioCache.getObjectUrl(track).catch(() => null) : null;
     if (sourceSeq.get(audio) !== seq) {
       if (cached) URL.revokeObjectURL(cached);
@@ -87,7 +114,7 @@ const Player = (() => {
     }
     const previous = objectUrls.get(audio);
     if (cached) objectUrls.set(audio, cached); else objectUrls.delete(audio);
-    audio.src = cached || streamUrl(track.id);
+    audio.src = cached || trackStreamUrl(track);
     if (previous && previous !== cached) URL.revokeObjectURL(previous);
     return !!cached;
   }
@@ -166,6 +193,7 @@ const Player = (() => {
     img.referrerPolicy = 'no-referrer';
     img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
     document.body.classList.toggle('live-mode', !!liveStation);
+    document.body.classList.toggle('podcast-mode', !!podcastEpisode);
     if (liveStation) {
       $('mini').classList.remove('hidden');
       $('mini-title').textContent = liveStation.name;
@@ -175,10 +203,21 @@ const Player = (() => {
       paintPlayIcon();
       return;
     }
+    if (podcastEpisode) {
+      $('mini').classList.remove('hidden');
+      $('mini-title').textContent = podcastEpisode.title;
+      $('mini-artist').textContent = '🎙️ ' +
+        (podcastShow?.title || 'Podcast');
+      img.src = podcastEpisode.cover || podcastShow?.cover ||
+        '/image/ilogo.png';
+      paintPlayIcon();
+      return;
+    }
     const t = State.current; if (!t) return;
     $('mini').classList.remove('hidden');
     $('mini-title').textContent = t.title;
-    $('mini-artist').textContent = t.artist;
+    $('mini-artist').textContent = t.source === 'jamendo'
+      ? t.artist + ' · Jamendo' : t.artist;
     setCover(img, t.cover, 112);
     paintPlayIcon(); paintLike();
   }
@@ -193,6 +232,17 @@ const Player = (() => {
         album: liveStation.country || 'spotiSong',
         artwork: liveStation.logo
           ? [{ src: liveStation.logo }]
+          : [{ src: '/image/ilogo.png', sizes: '180x180', type: 'image/png' }]
+      });
+      bindMediaKeys(); setPlaybackState();
+      return;
+    }
+    if (podcastEpisode) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: podcastEpisode.title,
+        artist: podcastShow?.title || 'Podcast', album: 'Podcasts',
+        artwork: podcastEpisode.cover
+          ? [{ src: podcastEpisode.cover }]
           : [{ src: '/image/ilogo.png', sizes: '180x180', type: 'image/png' }]
       });
       bindMediaKeys(); setPlaybackState();
@@ -217,13 +267,21 @@ const Player = (() => {
   set('nexttrack', () => { if (!liveStation) api_.next(true); });
   set('previoustrack', () => { if (!liveStation) api_.prev(); });
   set('seekto', d => { if (!liveStation && d && isFinite(d.seekTime)) api_.seek(d.seekTime); });
-  set('seekbackward', null);   // quita los botones de ±10 s
-  set('seekforward', null);
+  if (podcastEpisode) {
+    set('seekbackward', d => api_.skip(-(d?.seekOffset || 15)));
+    set('seekforward', d => api_.skip(d?.seekOffset || 30));
+  } else {
+    set('seekbackward', null);   // quita los botones de ±10 s
+    set('seekforward', null);
+  }
 }
 
   // ---- Carga ----
   function load() {
     const t = State.current; if (!t) return;
+    savePodcastPos();
+    podcastEpisode = null; podcastShow = null; podcastError = false;
+    activeAudio.playbackRate = 1;
     liveStation = null; liveUrl = ''; liveError = false;
     isCrossfading = false; preloadedTrackId = null;
     lastTimeSeen = 0; lastAdvanceAt = Date.now();
@@ -232,7 +290,7 @@ const Player = (() => {
     resetListened(t.id);
     setAudioSource(activeAudio, t)
       .then(() => activeAudio.play().catch(() => { }))
-      .catch(() => { activeAudio.src = streamUrl(t.id);
+      .catch(() => { activeAudio.src = trackStreamUrl(t);
         activeAudio.play().catch(() => { }); });
     renderMini(); updateMetadata();
     api('/library/history', { method: 'POST', body: t }).catch(() => { });
@@ -246,14 +304,14 @@ const Player = (() => {
     if (t === null || !State.current) return false;
     resetListened(State.current.id);
     setAudioSource(activeAudio, State.current).catch(() => {
-      activeAudio.src = streamUrl(State.current.id);
+      activeAudio.src = trackStreamUrl(State.current);
     });
     activeAudio.addEventListener('loadedmetadata', () => { try { activeAudio.currentTime = t; } catch { } }, { once: true });
     renderMini(); updateMetadata(); emit();
     return true;
   }
-  addEventListener('pagehide', () => { if (!liveStation) State.savePlayback(activeAudio.currentTime); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !liveStation) State.savePlayback(activeAudio.currentTime); });
+  addEventListener('pagehide', () => { savePodcastPos(); if (!liveStation && !podcastEpisode) State.savePlayback(activeAudio.currentTime); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { savePodcastPos(); if (!liveStation && !podcastEpisode) State.savePlayback(activeAudio.currentTime); } });
 
   // ---- Crossfade (escritorio y móvil) ----
   async function triggerCrossfade() {
@@ -297,6 +355,26 @@ const Player = (() => {
 
   // ---- Progreso ----
   function handleTimeUpdate() {
+    if (podcastEpisode && !liveStation) {
+      const d = effectiveDuration();
+      const cur = activeAudio.currentTime;
+      if (d) {
+        const pct = Math.min(100, cur / d * 100);
+        $('mini-bar').style.width = pct + '%';
+        $('mini-cur').textContent = fmt(cur);
+        $('mini-dur').textContent = fmt(d);
+        $('mini-progress').setAttribute('aria-valuenow',
+          String(Math.round(pct)));
+        if ('mediaSession' in navigator) try {
+          navigator.mediaSession.setPositionState({ duration: d,
+            position: Math.min(cur, d),
+            playbackRate: activeAudio.playbackRate || 1 });
+        } catch { }
+      }
+      if (Date.now() - lastSave > 2000) { lastSave = Date.now(); savePodcastPos(); }
+      emit();
+      return;
+    }
     const t = State.current;
     if (liveStation || !t || isCrossfading) return;
     if (listenedTrackId !== t.id) resetListened(t.id);
@@ -306,7 +384,7 @@ const Player = (() => {
         listenedSeconds += Math.min(1, Math.max(0, (now - lastHeardAt) / 1000));
       }
       lastHeardAt = now;
-      if (listenedSeconds >= 30 && window.AudioCache) {
+      if (listenedSeconds >= 30 && window.AudioCache && t.source !== 'jamendo') {
         listenedSeconds = -Infinity; // una sola vez por reproducción
         AudioCache.maybeStore(t, streamUrl(t.id)).catch(() => {});
       }
@@ -334,7 +412,7 @@ const Player = (() => {
   // ---- Vigilante anti-silencio ----
   setInterval(() => {
     const t = State.current;
-    if (liveStation || !t || activeAudio.paused || isCrossfading) return;
+    if (liveStation || podcastEpisode || !t || activeAudio.paused || isCrossfading) return;
     const cur = activeAudio.currentTime;
     if (cur > lastTimeSeen + 0.2) { lastTimeSeen = cur; lastAdvanceAt = Date.now(); }
     const d = effectiveDuration();
@@ -353,10 +431,25 @@ const Player = (() => {
   for (const el of [audio1, audio2]) {
     el.addEventListener('play', () => { if (el !== activeAudio) return; paintPlayIcon(); setPlaybackState(); emit(); });
     el.addEventListener('pause', () => { if (el !== activeAudio || isCrossfading) return; paintPlayIcon(); setPlaybackState(); emit(); });
-    el.addEventListener('ended', () => { if (el === activeAudio && !liveStation && !isCrossfading) api_.next(false); });
+    el.addEventListener('ended', () => {
+      if (el !== activeAudio || liveStation || isCrossfading) return;
+      if (podcastEpisode) {
+        try { localStorage.removeItem(podcastPosKey(podcastEpisode.id)); } catch {}
+        paintPlayIcon(); emit(); return;
+      }
+      api_.next(false);
+    });
     el.addEventListener('timeupdate', () => { if (el === activeAudio) handleTimeUpdate(); });
     el.addEventListener('error', () => {
       if (el !== activeAudio) return;
+      if (podcastEpisode && activeAudio.src) {
+        if (!podcastError) {
+          podcastError = true;
+          toast('El episodio no respondió. Toca reproducir para reintentar.');
+        }
+        paintPlayIcon(); emit();
+        return;
+      }
       if (liveStation && activeAudio.src) {
         if (!liveError) {
           liveError = true;
@@ -378,6 +471,9 @@ const Player = (() => {
     // Carga una emisora en directo sin tocar cola ni historial.
     playRadio(station, url) {
       if (!station || !url) return;
+      savePodcastPos();
+      podcastEpisode = null; podcastShow = null; podcastError = false;
+      activeAudio.playbackRate = 1;
       if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
       isCrossfading = false; preloadedTrackId = null;
       nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
@@ -399,7 +495,10 @@ const Player = (() => {
       emit();
     },
     toggle() {
-      if (!activeAudio.paused) { activeAudio.pause(); return; }
+      if (!activeAudio.paused) {
+        activeAudio.pause(); savePodcastPos(); return;
+      }
+      if (podcastEpisode) podcastError = false;
       if (liveStation) {
         // Reanudar un directo = reconectar al punto actual, no seguir
         // donde se pausó (el buffer viejo ya no es "en vivo").
@@ -411,6 +510,7 @@ const Player = (() => {
     },
     next(manual = true) {
       if (liveStation) return;
+      if (podcastEpisode) { if (manual) api_.skip(30); return; }
       const i = nextIndex(manual);
       if (i >= 0) { State.index = i; load(); return; }
       ensureNextTrack().then(() => {
@@ -525,8 +625,73 @@ const Player = (() => {
       api_._eqCtx.resume?.();
       gains.forEach((g, i) => { api_._eqFilters[i].gain.value = g; });
     },
-    prev() { if (liveStation) return; if (activeAudio.currentTime > 3) activeAudio.currentTime = 0; else if (State.index > 0) { State.index--; load(); } },
-    seek(s) { if (!liveStation && isFinite(s)) activeAudio.currentTime = s; },
+    prev() { if (liveStation) return; if (podcastEpisode) { api_.skip(-15); return; } if (activeAudio.currentTime > 3) activeAudio.currentTime = 0; else if (State.index > 0) { State.index--; load(); } },
+    seek(s) {
+      if (!liveStation && isFinite(s)) {
+        activeAudio.currentTime = Math.max(0, s);
+        savePodcastPos();
+      }
+    },
+    skip(seconds) {
+      if (!podcastEpisode || !isFinite(seconds)) return;
+      const d = effectiveDuration();
+      const target = activeAudio.currentTime + seconds;
+      activeAudio.currentTime = d
+        ? Math.min(d, Math.max(0, target)) : Math.max(0, target);
+      savePodcastPos(); emit();
+    },
+    get podcast() { return podcastEpisode; },
+    get podcastShow() { return podcastShow; },
+    get podcastError() { return podcastError; },
+    // Carga un episodio sin tocar cola ni historial de canciones.
+    playPodcast(episode, show, url) {
+      if (!episode || !url) return;
+      if (podcastEpisode?.id === episode.id) { api_.toggle(); return; }
+      savePodcastPos();
+      if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+      isCrossfading = false; preloadedTrackId = null;
+      nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
+      liveStation = null; liveUrl = ''; liveError = false;
+      podcastEpisode = episode; podcastShow = show || null;
+      podcastError = false;
+      resetListened(null);
+      activeAudio.volume = Number($('mini-volume')?.value ?? 1);
+      activeAudio.playbackRate =
+        Number(localStorage.getItem('ss_podcast_rate') || 1) || 1;
+      let startAt = 0;
+      try {
+        startAt = Number(localStorage.getItem(
+          podcastPosKey(episode.id)) || 0) || 0;
+      } catch {}
+      activeAudio.src = url;
+      activeAudio.load();
+      if (startAt > 5) {
+        activeAudio.addEventListener('loadedmetadata', () => {
+          try { activeAudio.currentTime = startAt; } catch {}
+        }, { once: true });
+      }
+      activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
+      renderMini(); updateMetadata(); emit();
+    },
+    stopPodcast() {
+      if (!podcastEpisode) return;
+      savePodcastPos();
+      podcastEpisode = null; podcastShow = null; podcastError = false;
+      activeAudio.pause(); activeAudio.removeAttribute('src');
+      activeAudio.load(); activeAudio.playbackRate = 1;
+      document.body.classList.remove('podcast-mode');
+      if (State.current) renderMini();
+      else $('mini').classList.add('hidden');
+      emit();
+    },
+    setPodcastRate(rate) {
+      const allowed = [0.75, 1, 1.25, 1.5, 2];
+      const value = allowed.includes(Number(rate)) ? Number(rate) : 1;
+      activeAudio.playbackRate = value;
+      try { localStorage.setItem('ss_podcast_rate', String(value)); } catch {}
+      emit();
+      return value;
+    },
     get audio() { return activeAudio; },
     fmt,
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
@@ -539,11 +704,12 @@ const Player = (() => {
   $('mini-repeat')?.addEventListener('click', api_.cycleRepeat);
   $('mini-prev')?.addEventListener('click', api_.prev);
   $('mini-open')?.addEventListener('click', () => {
-    location.hash = liveStation ? '#/radios' : '#/player';
+    location.hash = liveStation ? '#/radios'
+      : podcastEpisode ? '#/podcasts' : '#/player';
   });
 
   $('mini-like')?.addEventListener('click', async () => {
-    const t = State.current; if (!t || liveStation) return;
+    const t = State.current; if (!t || liveStation || podcastEpisode) return;
     try {
       const { liked } = await api('/library/favorites/toggle', { method: 'POST', body: t });
       liked ? State.favs.add(t.id) : State.favs.delete(t.id);
@@ -559,7 +725,8 @@ const Player = (() => {
     if (liveStation) return;
     const bar = $('mini-progress');
     const d = isFinite(activeAudio.duration) && activeAudio.duration > 0
-      ? activeAudio.duration : (State.current?.duration || 0);
+      ? activeAudio.duration
+      : (podcastEpisode?.duration || State.current?.duration || 0);
     if (!bar || !d) return;
     const rect = bar.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
@@ -569,7 +736,8 @@ const Player = (() => {
   $('mini-open')?.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      location.hash = liveStation ? '#/radios' : '#/player';
+      location.hash = liveStation ? '#/radios'
+      : podcastEpisode ? '#/podcasts' : '#/player';
     }
   });
   paintPlayIcon(); paintModes();

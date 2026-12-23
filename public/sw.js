@@ -1,4 +1,4 @@
-const VERSION = 'v6';
+const VERSION = 'v7';
 const OFFLINE_CACHE = 'offline-audio';
 const COVER_CACHE = 'covers-' + VERSION;
 const MAX_COVERS = 80; // caché de carátulas acotada: nitidez sin llenar el móvil
@@ -24,7 +24,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || r.headers.has('range')) return;
 
   const isCover = r.destination === 'image' && u.origin !== location.origin &&
-    /(googleusercontent\.com|ytimg\.com|audius)/.test(u.hostname);
+    /(googleusercontent\.com|ytimg\.com|audius|jamendo|mzstatic\.com)/.test(u.hostname);
   if (isCover) {
     e.respondWith(caches.open(COVER_CACHE).then(async cache => {
       const hit = await cache.match(r);

@@ -8,6 +8,7 @@
     </div>
     <button id="fp-like" class="fp-like" type="button" aria-label="Añadir a Me gusta">♡</button>
   </div>
+  <p id="fp-source" class="fp-source muted"></p>
   <input class="seek" id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Posición de reproducción">
   <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
   <div class="ctrl">
@@ -26,6 +27,17 @@
     <button id="fp-repeat" class="mode-btn" type="button" aria-label="Repetir desactivado" data-mode="off">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
     </button>
+  </div>
+  <div class="fp-podcast-tools" id="fp-podcast-tools">
+    <button class="btn ghost detail-btn" id="fp-skip-back" type="button" aria-label="Retroceder 15 segundos">−15 s</button>
+    <button class="btn ghost detail-btn" id="fp-skip-fwd" type="button" aria-label="Adelantar 30 segundos">+30 s</button>
+    <div class="chips podcast-rates" aria-label="Velocidad de reproducción">
+      <button class="chip" type="button" data-rate="0.75">0.75×</button>
+      <button class="chip" type="button" data-rate="1">1×</button>
+      <button class="chip" type="button" data-rate="1.25">1.25×</button>
+      <button class="chip" type="button" data-rate="1.5">1.5×</button>
+      <button class="chip" type="button" data-rate="2">2×</button>
+    </div>
   </div>
   <div class="fp-tools">
     <button class="btn ghost detail-btn" id="fp-lyrics-btn" type="button">🎤 Letras</button>

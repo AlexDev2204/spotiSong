@@ -1,5 +1,5 @@
 const { Schema, model } = require('mongoose');
-const trackSnap = new Schema({ id: String, source: String, title: String, artist: String, album: String, cover: String, duration: Number, genre: String }, { _id: false });
+const trackSnap = new Schema({ id: String, source: String, title: String, artist: String, album: String, cover: String, duration: Number, genre: String, streamUrl: String, shareUrl: String }, { _id: false });
 module.exports = model('Playlist', new Schema({
   owner: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   name: { type: String, required: true, maxlength: 60 },

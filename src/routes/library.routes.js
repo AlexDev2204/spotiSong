@@ -12,7 +12,19 @@ const isPremiumUser = async uid => {
     (!u.premium.until || new Date(u.premium.until) > new Date())) ||
     (superEmail && (u?.email || u?.username || '').toLowerCase() === superEmail);
 };
-const pick = t => ({ id: t.id, source: t.source, title: t.title, artist: t.artist, album: t.album, cover: t.cover, duration: t.duration, genre: t.genre || '' });
+const pick = t => ({
+  id: t.id, source: t.source, title: t.title, artist: t.artist,
+  album: t.album, cover: t.cover, duration: t.duration,
+  genre: t.genre || '',
+  // Jamendo suena directo desde su origen: sin streamUrl guardada la
+  // pista de una lista no podría reproducirse. Solo HTTPS y solo
+  // para esa fuente; el resto resuelve por /api/music/stream.
+  ...(t.source === 'jamendo' && /^https:\/\//i.test(String(t.streamUrl || ''))
+    ? { streamUrl: t.streamUrl,
+        shareUrl: /^https:\/\//i.test(String(t.shareUrl || ''))
+          ? t.shareUrl : '' }
+    : {})
+});
 
 router.get('/playlists', async (req, res) => {
   const lists = await Playlist.find({ $or: [{ owner: req.uid }, { collaborators: req.uid }] }).sort({ isFavorites: -1, updatedAt: -1 }).lean();

@@ -15,7 +15,9 @@ const trackSnap = new Schema({
   album: String, 
   cover: String, 
   duration: Number,
-  genre: String
+  genre: String,
+  streamUrl: String,
+  shareUrl: String
 }, { _id: false });
 
 module.exports = model('User', new Schema({

@@ -74,7 +74,8 @@ const AudioCache = (() => {
   }
 
   async function getObjectUrl(track) {
-    if (!supported() || !track?.id) return null;
+    // Jamendo no permite caché offline; los podcasts tampoco entran.
+    if (!supported() || !track?.id || track.source === 'jamendo') return null;
     try {
       const cache = await caches.open(CACHE);
       const hit = await cache.match(keyFor(track.id));
@@ -90,7 +91,8 @@ const AudioCache = (() => {
   }
 
   async function put(track, response, source) {
-    if (!supported() || !track?.id || !response?.ok) return false;
+    if (!supported() || !track?.id || !response?.ok ||
+        track.source === 'jamendo') return false;
     const type = response.headers.get('content-type') || '';
     if (!/^(audio|video)\//i.test(type) &&
         !/application\/octet-stream/i.test(type)) return false;
@@ -117,7 +119,8 @@ const AudioCache = (() => {
   // servidor se reutiliza unos minutos, así no se repite la resolución
   // yt-dlp; solo baja el audio completo una vez.
   function maybeStore(track, url) {
-    if (!enabled() || !supported() || !track?.id || inflight.has(track.id)) {
+    if (!enabled() || !supported() || !track?.id ||
+        track.source === 'jamendo' || inflight.has(track.id)) {
       return Promise.resolve(false);
     }
     const task = (async () => {

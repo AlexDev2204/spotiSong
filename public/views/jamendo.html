@@ -1,0 +1,27 @@
+<div class="jamendo-view">
+  <header class="radios-head">
+    <h1>Descubre independiente <span class="source-badge">Jamendo</span></h1>
+    <p class="muted">Canciones completas de artistas independientes,
+      en tu reproductor, con cola, listas y favoritos.</p>
+  </header>
+
+  <input type="search" id="jamendo-q" class="radio-search"
+    placeholder="Buscar en Jamendo…" aria-label="Buscar en Jamendo"
+    autocomplete="off">
+
+  <p id="jamendo-status" class="muted radio-status" role="status"></p>
+  <div id="jamendo-unavailable" class="jamendo-unavailable hidden">
+    <p><b>Jamendo aún no está activado.</b></p>
+    <p class="muted">Falta configurar la variable
+      <code>JAMENDO_CLIENT_ID</code> en el servidor (.env en local o
+      Environment en Render) con el client_id de la app registrada en
+      Jamendo. En cuanto esté, esta sección sonará sin tocar nada más.</p>
+  </div>
+  <div id="jamendo-shelves"></div>
+  <div id="jamendo-results"></div>
+  <p id="jamendo-empty" class="muted radio-empty hidden"></p>
+  <p class="muted radio-source">Música de artistas independientes vía
+    <a href="https://www.jamendo.com/" target="_blank"
+      rel="noopener">Jamendo</a>. Por su licencia, estas canciones no se
+    guardan en caché ni se descargan sin conexión.</p>
+</div>

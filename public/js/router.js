@@ -19,10 +19,10 @@ const Router = (() => {
     document.body.classList.toggle('authed', authed);
     document.body.classList.toggle('no-chrome', !authed || isPlayer);
     document.body.classList.toggle('has-player',
-      authed && !!(State.current || Player.live));
+      authed && !!(State.current || Player.live || Player.podcast));
     document.getElementById('nav').classList.toggle('hidden', !authed || isPlayer);
     document.getElementById('mini').classList.toggle('hidden',
-      !authed || !(State.current || Player.live));
+      !authed || !(State.current || Player.live || Player.podcast));
     document.querySelectorAll('.nav-link').forEach(l => {
       const on = l.dataset.r === name;
       l.classList.toggle('on', on);
@@ -49,6 +49,8 @@ const Router = (() => {
       : name === 'wrapped' ? 'Tu Wrapped · spotiSong'
       : name === 'settings' ? 'Configuración · spotiSong'
       : name === 'radios' ? 'Radios en vivo · spotiSong'
+      : name === 'jamendo' ? 'Jamendo · spotiSong'
+      : name === 'podcasts' ? 'Podcasts · spotiSong'
       : 'spotiSong';
   }
 
@@ -209,6 +211,7 @@ const Router = (() => {
     State.setSession(null);
     State.queue = []; State.index = -1; State.favs = new Set();
     Player.stopRadio();
+    Player.stopPodcast();
     Player.audio.pause();
     location.hash = '#/auth';
   };
@@ -216,7 +219,7 @@ const Router = (() => {
   window.addEventListener('hashchange', go);
   Player.onChange(() => {
     const authed = !!State.token;
-    const has = !!(State.current || Player.live);
+    const has = !!(State.current || Player.live || Player.podcast);
     document.body.classList.toggle('has-player', authed && has);
     if (authed) document.getElementById('mini').classList.toggle('hidden', !has);
   });
