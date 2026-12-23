@@ -198,6 +198,39 @@
     </article>
   </div>
 
+  <div id="offline-banner" class="offline-banner hidden" role="status">
+    <span>Sin conexión. Tu música guardada sigue sonando.</span>
+    <button id="offline-banner-play" type="button">Jugar</button>
+    <button id="offline-banner-retry" type="button">Reintentar</button>
+  </div>
+  <div id="offline-overlay" class="offline-overlay hidden" role="dialog"
+       aria-modal="true" aria-label="Sin conexión">
+    <article class="offline-card">
+      <button id="offline-close" class="modal-close" type="button"
+        aria-label="Cerrar">✕</button>
+      <p class="announcement-kicker">Un momento</p>
+      <h2>Sin conexión</h2>
+      <p class="muted">Estamos buscando tu conexión. Mientras vuelve,
+        atrapa las notas que caen tocándolas.</p>
+      <div class="offline-hud" aria-live="polite">
+        <span>Puntos <b id="offline-score">0</b></span>
+        <span>Récord <b id="offline-best">0</b></span>
+        <span id="offline-lives" aria-label="Vidas">♥♥♥</span>
+      </div>
+      <canvas id="offline-game" width="320" height="360"
+        aria-label="Juego: atrapa las notas musicales"></canvas>
+      <p id="offline-game-over" class="offline-game-over hidden">
+        ¡Buena partida!
+        <button id="offline-restart" class="btn ghost" type="button">
+          Jugar otra vez</button>
+      </p>
+      <p id="offline-status" class="muted offline-status"
+        aria-live="polite">Buscando conexión…</p>
+      <button id="offline-retry" class="btn detail-btn" type="button">
+        Reintentar</button>
+    </article>
+  </div>
+
   <div id="toast" class="toast hidden" role="status"></div>
   <audio id="audio" preload="auto" playsinline></audio>
   <script src="/js/i18n.js"></script>
@@ -207,6 +240,7 @@
   <script src="/js/views.js"></script>
   <script src="/js/support.js"></script>
   <script src="/js/notifications.js"></script>
+  <script src="/js/experience.js"></script>
   <script src="/js/router.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

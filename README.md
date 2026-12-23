@@ -30,8 +30,10 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 - El directo suena en el reproductor de spotiSong con su distintivo EN VIVO, sin mezclarse con tu cola de canciones.
 
 ### 📚 Tu biblioteca
-- Listas propias, colaborativas e inteligentes, importación de listas y tu “Me gusta”.
+- Todo tu mundo en un solo sitio y siempre al día: acceso rápido a tu “Me gusta”, tus listas, los podcasts que sigues, tus radios favoritas y lo guardado en tu dispositivo, con conteos reales.
+- Secciones vivas de listas propias, colaborativas e inteligentes, favoritos recientes (incluido Jamendo), podcasts seguidos y recientes, radios favoritas y recientes, descargas y lo escuchado hace poco, con un buscador que filtra todo lo tuyo.
 - Todo ligado a tu cuenta: tus listas, favoritos, historial y ajustes te acompañan en cualquier dispositivo.
+- Desliza hacia abajo para refrescar cualquier sección, con su flecha y su animación de carga. Y si se cae la conexión, un mini-juego de atrapar notas te acompaña mientras spotiSong vuelve solo en cuanto regresa internet; tu música guardada sigue sonando.
 
 ### 💘 Tu personalidad musical
 - Descubre tu arquetipo musical y encuentra a tu **alma gemela musical** con un match totalmente privado: nadie ve tu nombre hasta que ambas personas aceptan conocerse.

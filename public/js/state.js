@@ -65,11 +65,18 @@ const State = {
 };
 
 async function api(path, opts = {}) {
-  const r = await fetch('/api' + path, {
-    method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json', ...(State.token ? { Authorization: 'Bearer ' + State.token } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined
-  });
+  let r;
+  try {
+    r = await fetch('/api' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json', ...(State.token ? { Authorization: 'Bearer ' + State.token } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+  } catch {
+    // Fallo de red: la pantalla sin conexión confirma y acompaña.
+    window.Experience?.notePossibleOffline?.();
+    throw new Error('Sin conexión. Revisa tu internet e inténtalo otra vez.');
+  }
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && State.token) { State.setSession(null); location.hash = '#/auth'; }
   if (!r.ok) throw new Error(data.error || 'Error de red');

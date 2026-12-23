@@ -85,7 +85,9 @@ const AudioCache = (() => {
         await cache.delete(keyFor(track.id));
         return null;
       }
-      touch(keyFor(track.id), { size: blob.size, title: track.title || '' });
+      touch(keyFor(track.id), { size: blob.size, title: track.title || '',
+        artist: track.artist || '', cover: track.cover || '',
+        trackSource: track.source || '' });
       return URL.createObjectURL(blob);
     } catch { return null; }
   }
@@ -109,7 +111,9 @@ const AudioCache = (() => {
       'Content-Length': String(blob.size),
       'X-spotiSong-Cache': source
     } }));
-    touch(key, { size: blob.size, source, title: track.title || '' });
+    touch(key, { size: blob.size, source, title: track.title || '',
+      artist: track.artist || '', cover: track.cover || '',
+      trackSource: track.source || '' });
     navigator.storage?.persist?.().catch(() => {});
     await trim(key);
     return true;
@@ -131,6 +135,27 @@ const AudioCache = (() => {
     })().catch(() => false).finally(() => inflight.delete(track.id));
     inflight.set(track.id, task);
     return task;
+  }
+
+  // Lo guardado en este dispositivo, para la biblioteca: título y
+  // artista salen de lo que se guardó al descargar/escuchar.
+  async function list() {
+    const meta = loadMeta();
+    return (await entries())
+      .map(item => {
+        const m = meta[item.key] || {};
+        return {
+          id: item.key.replace('/offline/', ''),
+          title: m.title || 'Canción guardada',
+          artist: m.artist || '',
+          cover: m.cover || '',
+          source: m.trackSource || '',
+          size: item.size || 0,
+          last: item.last || 0,
+          kind: item.source || 'premium'
+        };
+      })
+      .sort((a, b) => b.last - a.last);
   }
 
   async function stats() {
@@ -162,6 +187,6 @@ const AudioCache = (() => {
     saveMeta(meta);
   }
 
-  return { supported, enabled, getObjectUrl, maybeStore, put, stats, clear,
+  return { supported, enabled, getObjectUrl, maybeStore, put, list, stats, clear,
     limitBytes: LIMIT_BYTES };
 })();

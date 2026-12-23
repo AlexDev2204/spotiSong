@@ -238,6 +238,6 @@ const Router = (() => {
     if (!location.hash) { location.hash = State.token ? '#/home' : '#/auth'; return; }
     go();
   }
-  return { start, go };
+  return { start, go, refresh: go };
 })();
 Router.start();

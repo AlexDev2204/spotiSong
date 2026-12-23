@@ -40,6 +40,7 @@ function trackList(tracks, { onRemove } = {}) {
         liked ? State.favs.add(t.id) : State.favs.delete(t.id);
         like.textContent = liked ? '♥' : '♡';
         like.classList.toggle('liked', liked);
+        dispatchEvent(new CustomEvent('ss:favs-changed'));
       } catch { /* sin conexión: no cambia nada */ }
     };
 
@@ -863,56 +864,319 @@ const Views = {
   },
 
   async library(root) {
-    const grid = $q(root, '#lists');
+    const quickBox = $q(root, '#lib-quick');
+    const sectionsBox = $q(root, '#lib-sections');
     const empty = $q(root, '#lib-empty');
     const search = $q(root, '#lib-q');
     const sort = $q(root, '#lib-sort');
-    let playlists = [];
+    let model = null;
     let filter = 'all';
 
-    const paint = () => {
-      const q = search.value.trim().toLowerCase();
-      let lists = playlists.filter(p =>
-        (filter === 'all' || (filter === 'favorites' ? p.isFavorites : !p.isFavorites)) &&
-        (!q || p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q)));
-      if (sort.value === 'name') lists = [...lists].sort((a, b) => a.name.localeCompare(b.name));
-      if (sort.value === 'count') lists = [...lists].sort((a, b) => b.count - a.count);
-      grid.replaceChildren(...lists.map(p => {
-        const a = el('a', 'tile library-tile');
-        a.href = '#/detail/playlist/' + p.id;
-        if (p.isFavorites) {
-          a.append(el('span', 'tile-favs', '♥'));
-        } else {
-          const img = el('img');
-          img.alt = '';
-          img.loading = 'lazy';
-          img.referrerPolicy = 'no-referrer';
-          setCover(img, p.cover, 360);
-          img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
-          a.append(img);
-        }
-        a.append(el('b', '', p.name),
-          el('span', 'muted', (p.isFavorites ? 'Lista · ' : 'Lista · ') + p.count + ' canciones'));
-        if (p.description) a.append(el('span', 'muted tile-desc', p.description));
-        return a;
-      }));
-      empty.classList.toggle('hidden', lists.length > 0);
+    const radioKey = kind => 'ss_radio_' + kind + '_' +
+      (State.user?.id || 'anon');
+    const readRadio = kind => {
+      try { return JSON.parse(localStorage.getItem(radioKey(kind)) || '[]'); }
+      catch { return []; }
+    };
+    const fmtMB = bytes => bytes >= 1024 * 1024
+      ? Math.round(bytes / 1024 / 1024) + ' MB'
+      : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+
+    const goPodcasts = mode => {
+      try {
+        const key = 'ss_podcast_ui_' + (State.user?.id || 'anon');
+        const ui = JSON.parse(localStorage.getItem(key) || '{}');
+        localStorage.setItem(key, JSON.stringify({ ...ui, mode }));
+      } catch {}
+      location.hash = '#/podcasts';
+    };
+    const openPodcast = show => {
+      try {
+        sessionStorage.setItem('ss_podcast_open', JSON.stringify(show));
+      } catch {}
+      location.hash = '#/podcasts';
+    };
+    const goRadios = mode => {
+      try {
+        sessionStorage.setItem('ss_radio_mode', mode);
+      } catch {}
+      location.hash = '#/radios';
     };
 
-    const load = async () => {
-      grid.replaceChildren(el('div', 'skeleton card-skeleton'), el('div', 'skeleton card-skeleton'));
-      playlists = await api('/library/playlists').catch(() => []);
+    async function playStation(s) {
+      if (Player.live?.id === s.id) { Player.toggle(); return; }
+      try {
+        const found = await api('/radio/click/' +
+          encodeURIComponent(s.id), { method: 'POST', body: {} });
+        const url = (found.proxy || Player.eqActive)
+          ? '/api/radio/stream/' + encodeURIComponent(s.id) +
+            '?token=' + encodeURIComponent(State.token || '')
+          : found.url;
+        if (!url) throw new Error('sin audio');
+        Player.playRadio(s, url);
+        const recent = readRadio('recent').filter(x => x.id !== s.id);
+        try {
+          localStorage.setItem(radioKey('recent'),
+            JSON.stringify([s, ...recent].slice(0, 60)));
+        } catch {}
+        toast('📻 ' + s.name + ' en vivo');
+      } catch {
+        toast('No se pudo cargar ' + s.name + '. Prueba otra emisora.');
+      }
+    }
+
+    const coverImg = (url, cls) => {
+      const img = el('img', cls || '');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      setCover(img, url, 360);
+      img.onerror = () => { img.onerror = null; img.src = '/image/ilogo.png'; };
+      return img;
+    };
+
+    const playlistTile = p => {
+      const a = el('a', 'tile library-tile');
+      a.href = '#/detail/playlist/' + p.id;
+      if (p.isFavorites) a.append(el('span', 'tile-favs', '♥'));
+      else a.append(coverImg(p.cover));
+      a.append(el('b', '', p.name),
+        el('span', 'muted', 'Lista · ' + p.count + ' canciones'));
+      if (p.description) a.append(el('span', 'muted tile-desc', p.description));
+      return a;
+    };
+
+    const mediaCard = ({ cover, title, sub, badge, onOpen, label }) => {
+      const card = el('article', 'lib-card');
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', label || title);
+      const wrap = el('div', 'lib-card-cover');
+      wrap.append(coverImg(cover));
+      if (badge) wrap.append(el('span', 'lib-card-badge', badge));
+      card.append(wrap, el('b', 'card-title', title),
+        el('span', 'card-artist', sub || ''));
+      card.onclick = onOpen;
+      card.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault(); onOpen();
+        }
+      };
+      return card;
+    };
+
+    const EMPTY = {
+      playlists: ['Aún no tienes listas. Crea la primera y dale tu estilo.',
+        'Crear una lista', () => $q(root, '#new')?.click()],
+      favorites: ['Toca el corazón de una canción y vivirá aquí.',
+        'Explorar música', () => { location.hash = '#/search'; }],
+      podcasts: ['Sigue un programa y lo tendrás siempre a mano.',
+        'Descubrir podcasts', () => goPodcasts('top')],
+      'podcast-recent': ['Escucha un episodio y aparecerá aquí.',
+        'Descubrir podcasts', () => goPodcasts('top')],
+      radios: ['Guarda tus emisoras con el corazón y suenan desde aquí.',
+        'Escuchar radios', () => goRadios('popular')],
+      'radio-recent': ['Tus emisoras recientes aparecerán aquí.',
+        'Escuchar radios', () => goRadios('popular')],
+      downloads: ['Lo que escuches se guardará en este dispositivo para sonar al instante.',
+        'Explorar música', () => { location.hash = '#/search'; }],
+      history: ['Tu música reciente aparecerá aquí en cuanto suene.',
+        'Explorar música', () => { location.hash = '#/search'; }]
+    };
+
+    const sectionNode = section => {
+      const box = el('section', 'lib-section');
+      box.dataset.libSection = section.key;
+      const head = el('div', 'section-head lib-section-head');
+      const titles = el('div');
+      titles.append(el('h2', '', section.title));
+      const sub = section.key === 'favorites' && section.jamendoCount
+        ? section.count + ' canciones · ' + section.jamendoCount +
+          ' de Jamendo'
+        : section.count + (section.count === 1 ? ' elemento' : ' elementos');
+      titles.append(el('span', 'muted lib-count', sub));
+      head.append(titles);
+      if (section.key === 'favorites' && section.favListId) {
+        const seeAll = el('a', 'lib-see-all', 'Ver todo ›');
+        seeAll.href = '#/detail/playlist/' + section.favListId;
+        head.append(seeAll);
+      }
+      if (section.key === 'podcasts' && section.count) {
+        const seeAll = el('button', 'lib-see-all', 'Ver todo ›');
+        seeAll.type = 'button';
+        seeAll.onclick = () => goPodcasts('favs');
+        head.append(seeAll);
+      }
+      if (section.key === 'radios' && section.count) {
+        const seeAll = el('button', 'lib-see-all', 'Ver todo ›');
+        seeAll.type = 'button';
+        seeAll.onclick = () => goRadios('favs');
+        head.append(seeAll);
+      }
+      box.append(head);
+
+      if (!section.items.length) {
+        const [text, cta, action] = EMPTY[section.key] || ['', '', null];
+        const emptyBox = el('div', 'lib-empty-box');
+        emptyBox.append(el('p', 'muted', text));
+        if (cta && action) {
+          const btn = el('button', 'btn ghost lib-empty-cta', cta);
+          btn.type = 'button';
+          btn.onclick = action;
+          emptyBox.append(btn);
+        }
+        box.append(emptyBox);
+        return box;
+      }
+
+      if (section.kind === 'playlists') {
+        let lists = [...section.items];
+        if (sort.value === 'name') {
+          lists.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+        }
+        if (sort.value === 'count') lists.sort((a, b) => b.count - a.count);
+        const grid = el('div', 'grid');
+        grid.append(...lists.map(playlistTile));
+        box.append(grid);
+      } else if (section.kind === 'tracks') {
+        box.append(trackList(section.items));
+      } else if (section.kind === 'podcasts') {
+        const row = el('div', 'cards-row lib-row');
+        row.append(...section.items.map(show => mediaCard({
+          cover: show.cover, title: show.title,
+          sub: show.author || show.genre || 'Podcast',
+          badge: section.key === 'podcasts' ? 'Siguiendo' : '',
+          label: 'Ver episodios de ' + show.title,
+          onOpen: () => openPodcast(show)
+        })));
+        box.append(row);
+      } else if (section.kind === 'radios') {
+        const row = el('div', 'cards-row lib-row');
+        row.append(...section.items.map(s => mediaCard({
+          cover: s.logo, title: s.name,
+          sub: [s.state, s.country].filter(Boolean).join(' · ') ||
+            'Radio en vivo',
+          badge: 'EN VIVO',
+          label: 'Escuchar ' + s.name + ' en vivo',
+          onOpen: () => playStation(s)
+        })));
+        box.append(row);
+      } else if (section.kind === 'downloads') {
+        const list = el('ul', 'tracks');
+        section.items.forEach((d, i) => {
+          const li = el('li', 'row');
+          li.tabIndex = 0;
+          const meta = el('div', 'meta');
+          meta.append(el('span', 't', d.title),
+            el('span', 'a', [d.artist,
+              d.kind === 'premium' ? 'Descargada' : 'Guardada al escuchar',
+              fmtMB(d.size)].filter(Boolean).join(' · ')));
+          li.append(coverImg(d.cover, 'lib-download-cover'), meta,
+            el('span', 'lib-download-badge', '⬇'));
+          const play = () => Player.play(section.items.map(x => ({
+            id: x.id, title: x.title, artist: x.artist,
+            cover: x.cover, source: x.source || undefined
+          })), i);
+          li.onclick = play;
+          li.onkeydown = e => { if (e.key === 'Enter') play(); };
+          list.append(li);
+        });
+        box.append(list);
+      }
+      return box;
+    };
+
+    const paintQuick = () => {
+      const t = model.totals;
+      const tiles = [
+        ['♥', 'Me gusta', t.favorites + ' canciones', () => {
+          if (model.favList) {
+            location.hash = '#/detail/playlist/' + model.favList.id;
+          }
+        }],
+        ['▦', 'Tus listas', t.playlists + ' listas', () => setFilter('playlists')],
+        ['🎙️', 'Podcasts', t.podcasts + ' siguiendo', () => goPodcasts('favs')],
+        ['📻', 'Radios', t.radios + ' favoritas', () => goRadios('favs')],
+        ['⬇', 'En este dispositivo', t.downloads + ' guardadas',
+          () => setFilter('downloads')],
+        ['◷', 'Reciente', t.history + ' canciones', () => setFilter('all')]
+      ];
+      quickBox.replaceChildren(...tiles.map(([icon, name, sub, action]) => {
+        const btn = el('button', 'lib-quick-tile');
+        btn.type = 'button';
+        btn.append(el('span', 'lib-quick-icon', icon),
+          el('span', 'lib-quick-text', ''),
+          el('span', 'muted lib-quick-sub', sub));
+        btn.children[1].append(el('b', '', name));
+        btn.onclick = action;
+        return btn;
+      }));
+    };
+
+    const paint = () => {
+      if (!model) return;
+      paintQuick();
+      const sections = Experience.LibraryModel
+        .filter(model, search.value, filter);
+      const searching = !!search.value.trim();
+      const visible = searching || filter !== 'all'
+        ? sections
+        : sections.filter(s => s.count > 0 ||
+            ['playlists', 'favorites', 'podcasts', 'radios']
+              .includes(s.key));
+      sectionsBox.replaceChildren(...visible.map(sectionNode));
+      empty.classList.toggle('hidden', visible.length > 0);
+      if (searching && !visible.length) {
+        empty.textContent = 'Nada en tu biblioteca coincide con «' +
+          search.value.trim() + '». Prueba con otro nombre.';
+      }
+    };
+
+    function setFilter(next) {
+      filter = next;
+      root.querySelectorAll('[data-lib-filter]').forEach(c =>
+        c.classList.toggle('on', c.dataset.libFilter === next));
       paint();
+      sectionsBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    const load = async () => {
+      sectionsBox.replaceChildren(loadingRow('Cargando tu biblioteca…'));
+      const [playlists, history, downloads] = await Promise.all([
+        api('/library/playlists').catch(() => []),
+        api('/library/history').catch(() => []),
+        window.AudioCache?.list
+          ? AudioCache.list().catch(() => []) : Promise.resolve([])
+      ]);
+      let favorites = [];
+      const favList = playlists.find(p => p.isFavorites);
+      if (favList && favList.count) {
+        const detail = await api('/library/playlists/' + favList.id)
+          .catch(() => null);
+        favorites = detail?.tracks || [];
+        State.favs = new Set(favorites.map(t => t.id));
+      }
+      model = Experience.LibraryModel.build({
+        playlists,
+        favorites,
+        history: uniqueTracks(history),
+        podcastFavs: PodcastStore.read('favs', State.user?.id),
+        podcastRecent: PodcastStore.read('recent', State.user?.id),
+        radioFavs: readRadio('favs'),
+        radioRecent: readRadio('recent'),
+        downloads
+      });
+      if (root.isConnected) paint();
     };
 
     root.querySelectorAll('[data-lib-filter]').forEach(chip => {
-      chip.onclick = () => {
-        filter = chip.dataset.libFilter;
-        root.querySelectorAll('[data-lib-filter]').forEach(c => c.classList.toggle('on', c === chip));
-        paint();
-      };
+      chip.onclick = () => setFilter(chip.dataset.libFilter);
     });
-    search.oninput = paint;
+    let searchTimer = null;
+    search.oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(paint, 160);
+    };
     sort.onchange = paint;
     $q(root, '#new').onclick = () => createPlaylistFlow(load);
     $q(root, '#lib-smart').onclick = () => {
@@ -927,7 +1191,7 @@ const Views = {
         : sourceInput.startsWith('hist') ? 'history' : 'catalog';
       api('/library/playlists/smart', { method: 'POST',
         body: { name, genre, artist, source } })
-        .then(() => { toast('Lista inteligente creada ✨'); paint(); })
+        .then(() => { toast('Lista inteligente creada ✨'); load(); })
         .catch(e => toast(e.message));
     };
     $q(root, '#lib-import').onclick = () => {
@@ -946,7 +1210,7 @@ const Views = {
       form.onsubmit = async e => {
         e.preventDefault();
         submit.disabled = true;
-        submit.textContent = 'Buscando canciones…';
+        submit.replaceChildren(loadingRow('Buscando canciones…'));
         try {
           const r = await api('/library/import', { method: 'POST',
             body: { name: name.value.trim() || 'Lista importada', text: text.value } });
@@ -958,7 +1222,20 @@ const Views = {
       };
       close = openModal('Importar lista', form);
     };
+    // Dinámica: si marcas o quitas un favorito aquí mismo, los
+    // conteos y secciones se actualizan sin recargar la página.
+    let favTimer = null;
+    const onFavs = () => {
+      clearTimeout(favTimer);
+      favTimer = setTimeout(() => { if (root.isConnected) load(); }, 350);
+    };
+    addEventListener('ss:favs-changed', onFavs);
     load();
+    return () => {
+      clearTimeout(searchTimer);
+      clearTimeout(favTimer);
+      removeEventListener('ss:favs-changed', onFavs);
+    };
   },
 
   async detail(root, [type, id]) {
@@ -1107,7 +1384,7 @@ const Views = {
     const name = encoded || ''; // el router ya decodifica
     if (!$q(root, '#a-name')) return;
     $q(root, '#a-name').textContent = name;
-    $q(root, '#a-tracks').replaceChildren(el('p', 'muted', 'Cargando…'));
+    $q(root, '#a-tracks').replaceChildren(loadingRow('Cargando…'));
     try {
       const data = await api('/music/artist?name=' + encodeURIComponent(name));
       setCover($q(root, '#a-cover'), data.cover, 544);
@@ -1160,7 +1437,7 @@ const Views = {
     if (!$q(root, '#al-title')) return;
     $q(root, '#al-title').textContent = title;
     $q(root, '#al-artist').textContent = artist;
-    $q(root, '#al-tracks').replaceChildren(el('p', 'muted', 'Cargando…'));
+    $q(root, '#al-tracks').replaceChildren(loadingRow('Cargando…'));
     try {
       const data = await api('/music/album?title=' + encodeURIComponent(title) +
         '&artist=' + encodeURIComponent(artist));
@@ -2218,7 +2495,16 @@ const Views = {
       ['news', 'Noticias'], ['sports', 'Deporte'],
       ['chillout', 'Chill'], ['oldies', 'Oldies']
     ];
-    let country = 'ES', mode = 'popular', genre = '';
+    let country = 'ES', genre = '';
+    // La biblioteca puede pedir abrir directamente en favoritas.
+    let mode = 'popular';
+    try {
+      const preset = sessionStorage.getItem('ss_radio_mode');
+      if (preset) {
+        sessionStorage.removeItem('ss_radio_mode');
+        if (['popular', 'favs', 'recent'].includes(preset)) mode = preset;
+      }
+    } catch {}
     let offset = 0, seq = 0, timer = null, loading = false;
     const seen = new Set();
     const hlsOk = !!document.createElement('audio')
@@ -2833,8 +3119,8 @@ const Views = {
       // nunca muestra capítulos desplegados.
       browse.classList.add('hidden');
       detail.classList.remove('hidden');
-      detail.replaceChildren(el('p', 'muted radio-status',
-        'Cargando episodios de ' + show.title + '…'));
+      detail.replaceChildren(
+        loadingRow('Cargando episodios de ' + show.title + '…'));
       root.scrollIntoView({ behavior: 'smooth', block: 'start' });
       try {
         const data = await api('/podcasts/show/' +
@@ -2924,6 +3210,15 @@ const Views = {
       if (root.isConnected && openShowData) paintDetail();
     });
     load();
+    // Desde la biblioteca se puede abrir un programa directamente.
+    try {
+      const preset = sessionStorage.getItem('ss_podcast_open');
+      if (preset) {
+        sessionStorage.removeItem('ss_podcast_open');
+        const show = JSON.parse(preset);
+        if (show?.id) openShow(show);
+      }
+    } catch {}
     return () => { clearTimeout(timer); seq++; unsubscribe(); };
   },
 
