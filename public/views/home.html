@@ -1,6 +1,11 @@
 <div class="home-view-container">
   <header class="home-header">
     <h1 id="hi">Inicio</h1>
+    <form id="home-search" role="search">
+      <input type="search" id="home-q" class="radio-search"
+        placeholder="¿Qué quieres escuchar?" aria-label="Buscar canciones o artistas"
+        autocomplete="off">
+    </form>
     <div class="chips" role="tablist" aria-label="Filtrar inicio">
       <button class="chip on" type="button" data-filter="all" role="tab" aria-selected="true">Todo</button>
       <button class="chip" type="button" data-filter="music" role="tab" aria-selected="false">Música</button>

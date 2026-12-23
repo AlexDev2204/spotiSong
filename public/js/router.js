@@ -189,11 +189,6 @@ const Router = (() => {
     if (!mobileNav() || document.body.classList.contains('nav-collapsed')) return;
     if (!e.target.closest('.sidebar,#nav-toggle')) applyNav(true);
   });
-  document.getElementById('topbar-search').onsubmit = e => {
-    e.preventDefault();
-    const q = document.getElementById('topbar-q').value.trim();
-    location.hash = q ? '#/search/' + encodeURIComponent(q) : '#/search';
-  };
   const menu = document.getElementById('profile-menu');
   const profileBtn = document.getElementById('profile-btn');
   profileBtn.onclick = e => {

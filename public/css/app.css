@@ -54,11 +54,6 @@ body.no-chrome #app{padding-bottom:48px}
 .topbar-nav{display:flex;gap:8px}
 .icon-btn{width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.65);color:var(--mute);font-size:22px;line-height:1;display:grid;place-items:center}
 .icon-btn:hover{color:var(--tx)}
-.topbar-search{flex:1;max-width:520px;display:flex;align-items:center;gap:10px;background:var(--panel-2);border:1px solid transparent;border-radius:999px;padding:0 16px;height:46px;transition:border-color .15s,background .15s}
-.topbar-search:focus-within{border-color:#555;background:#2a2a2a}
-.topbar-search svg{width:20px;height:20px;fill:var(--mute);flex:none}
-.topbar-search input{flex:1;min-width:0;width:auto;max-width:none;margin:0;padding:0;background:none;border:0;outline:0;color:var(--tx)}
-.topbar-search input::placeholder{color:var(--mute-2)}
 .profile{margin-left:auto;position:relative}
 .avatar{width:38px;height:38px;border-radius:50%;background:var(--ac);color:#000;font-weight:800;display:grid;place-items:center;transition:transform .12s}
 .avatar:hover{transform:scale(1.06)}
@@ -504,7 +499,6 @@ body.no-chrome #app{padding-bottom:48px}
 /* Móvil: cabecera y detalle sin solapes ni desbordes */
 @media(max-width:900px){
   .topbar{gap:10px}
-  .topbar-search{height:42px;padding:0 13px}
   .avatar{width:36px;height:36px;flex:none}
   .detail-head{flex-direction:column;align-items:flex-start;gap:16px}
   .detail-cover{width:min(58vw,220px)}
@@ -681,15 +675,12 @@ img{background:var(--panel-2)}
 /* Fase 8: móvil vertical, soporte flotante, Premium, letras y ecualizador */
 /* Barra superior: buscador flexible, campana y avatar siempre accesibles */
 .topbar{width:100%;min-width:0}
-.topbar-search{min-width:0}
 .notif,.profile{flex:none}
 @media(max-width:900px){
   .topbar{
     height:56px;gap:8px;padding:0 12px;
     padding-top:env(safe-area-inset-top);
   }
-  .topbar-search{flex:1 1 auto;min-width:0;height:40px;padding:0 12px;gap:7px}
-  .topbar-search input{font-size:14px}
   .notif-btn,.avatar{width:38px;height:38px}
   /* Paneles a pantalla casi completa: nunca fuera del móvil */
   .notif-panel,.profile-menu{
@@ -699,7 +690,6 @@ img{background:var(--panel-2)}
   }
 }
 @media(max-width:380px){
-  .topbar-search input::placeholder{color:transparent}
 }
 
 /* Globo flotante de soporte */
@@ -1096,7 +1086,6 @@ body.nav-dragging .sidebar,body.nav-dragging .nav-overlay{transition:none}
     padding-right:calc(12px + var(--safe-right));
     gap:8px;
   }
-  .topbar-search{height:44px;padding:0 12px;gap:7px}
   .hamburger,.icon-btn,.notif-btn,.avatar{
     width:44px;height:44px;min-width:44px;min-height:44px;flex:none;
   }
@@ -1245,3 +1234,24 @@ body.podcast-mode #mini-repeat{display:none}
   .podcast-detail{padding:14px}
   .podcast-controls .btn{flex:1}
 }
+
+/* Sin barra universal: cada sección busca lo suyo; campana y perfil
+   quedan a la derecha de la cabecera sin huecos */
+.topbar .notif{margin-left:auto}
+#home-search{margin:4px 0 14px}
+#home-search .radio-search{margin:0}
+/* Carátula ampliable del reproductor completo */
+.art-btn{display:block;margin:14px auto 22px;padding:0;background:none;border:0;cursor:zoom-in;border-radius:10px}
+.art-btn .art{margin:0}
+.art-btn:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.cover-lightbox{position:fixed;inset:0;z-index:90;display:grid;place-items:center;
+  background:rgba(0,0,0,.92);padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right))
+  calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))}
+.cover-lightbox.hidden{display:none}
+.cover-lightbox-fig{margin:0;text-align:center;max-width:min(94vw,720px)}
+.cover-lightbox-fig img{width:min(94vw,720px);max-height:calc(100dvh - 150px);
+  aspect-ratio:1;object-fit:cover;border-radius:14px;box-shadow:var(--shadow);background:var(--panel)}
+.cover-lightbox-fig figcaption{margin-top:14px;color:var(--tx);font-size:15px;overflow-wrap:anywhere}
+.cover-lightbox-close{position:absolute;top:calc(14px + var(--safe-top));
+  right:calc(14px + var(--safe-right));width:44px;height:44px;border-radius:50%;
+  background:var(--panel-2);color:var(--tx);border:0;font-size:18px;cursor:pointer}

@@ -1,6 +1,17 @@
 <section class="full">
   <button class="link" id="fp-back" type="button" aria-label="Cerrar reproductor">⌄ Cerrar</button>
-  <img class="art" id="fp-cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" referrerpolicy="no-referrer">
+  <button class="art-btn" id="fp-cover-btn" type="button" aria-label="Ampliar carátula">
+    <img class="art" id="fp-cover" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" referrerpolicy="no-referrer">
+  </button>
+  <div id="cover-lightbox" class="cover-lightbox hidden" role="dialog"
+       aria-modal="true" aria-label="Carátula ampliada">
+    <button id="cover-lightbox-close" class="cover-lightbox-close" type="button"
+      aria-label="Cerrar carátula ampliada">✕</button>
+    <figure class="cover-lightbox-fig">
+      <img id="fp-cover-big" alt="" referrerpolicy="no-referrer">
+      <figcaption id="fp-cover-caption"></figcaption>
+    </figure>
+  </div>
   <div class="fp-title-row">
     <div>
       <h1 id="fp-title"></h1>

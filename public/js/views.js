@@ -434,6 +434,14 @@ const Views = {
     const hour = new Date().getHours();
     const greeting = hour < 7 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : hour < 21 ? 'Buenas tardes' : 'Buenas noches';
     $q(root, '#hi').textContent = greeting + (State.displayName ? ', ' + State.displayName : '');
+    // Buscador de canciones en Inicio (cada sección busca lo suyo;
+    // ya no hay barra universal duplicada en la cabecera)
+    const homeSearch = $q(root, '#home-search');
+    if (homeSearch) homeSearch.onsubmit = e => {
+      e.preventDefault();
+      const q = $q(root, '#home-q').value.trim();
+      location.hash = q ? '#/search/' + encodeURIComponent(q) : '#/search';
+    };
 
     const sections = $q(root, '#home-sections');
     sections.replaceChildren(skeletonShelf(), skeletonShelf());
@@ -2961,6 +2969,29 @@ const Views = {
       e.preventDefault();
       history.length > 1 ? history.back() : location.hash = '#/home';
     };
+    // Carátula ampliable (podcast, canción, Jamendo o radio): solo
+    // visual, no pausa ni toca los controles de cada modo
+    const lightbox = $q(root, '#cover-lightbox');
+    const closeLightbox = () => lightbox?.classList.add('hidden');
+    const coverBtn = $q(root, '#fp-cover-btn');
+    if (coverBtn && lightbox) coverBtn.onclick = () => {
+      const coverEl = $q(root, '#fp-cover');
+      const big = $q(root, '#fp-cover-big');
+      if (!coverEl?.src) return;
+      big.src = coverEl.currentSrc || coverEl.src;
+      big.onerror = () => { big.onerror = null; big.src = '/image/ilogo.png'; };
+      $q(root, '#fp-cover-caption').textContent =
+        [$q(root, '#fp-title').textContent,
+         $q(root, '#fp-artist').textContent].filter(Boolean).join(' · ');
+      lightbox.classList.remove('hidden');
+      $q(root, '#cover-lightbox-close')?.focus();
+    };
+    if (lightbox) {
+      lightbox.onclick = e => { if (e.target === lightbox) closeLightbox(); };
+      $q(root, '#cover-lightbox-close').onclick = closeLightbox;
+    }
+    const onCoverKey = e => { if (e.key === 'Escape') closeLightbox(); };
+    document.addEventListener('keydown', onCoverKey);
 
     // Letras sincronizadas
     let lyrics = [], lyricsTrackId = '', lyricsOn = false;
@@ -3064,7 +3095,10 @@ const Views = {
 
     paint();
     const unsubscribe = Player.onChange(() => { paint(); paintLyrics(); });
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      document.removeEventListener('keydown', onCoverKey);
+    };
   }
 
 };

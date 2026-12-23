@@ -73,6 +73,7 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 ## 🆕 Novedades
 
 - **Jamendo y Podcasts**: música independiente on-demand y una sección completa de podcasts de España y Colombia, con seguir programas, reanudación de episodios, saltos y velocidad de reproducción.
+- **Búsqueda en cada sección y carátula ampliable**: cada rincón de la app busca lo suyo sin barras duplicadas, y tocando la carátula del reproductor la ves a pantalla completa.
 - **Radios en vivo**: emisoras de España, Colombia y el mundo con búsqueda, géneros, favoritas y recientes.
 - **Caché automática**: tus canciones se guardan en el dispositivo para sonar al instante la próxima vez.
 - **Anuncios prudentes, menú deslizable y experiencia móvil pulida**, pensados para que la app se sienta profesional en cualquier teléfono.

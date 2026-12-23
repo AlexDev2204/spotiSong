@@ -54,6 +54,11 @@ const Player = (() => {
         String(Math.floor(t)));
     } catch {}
   };
+  // Intención del usuario: distingue "pausé a propósito" de "el
+  // sistema/navegador suspendió o difirió el play remoto". Solo se
+  // reanuda solo (al volver a la página) si el usuario pidió play.
+  let wantPlaying = false, resumeTimer = null, resumeAttempts = 0;
+  let podcastReloads = 0;
   let crossfadeTimer = null;
   let shuffle = localStorage.getItem('ss_shuffle') === '1';
   let djMode = localStorage.getItem('ss_dj') === '1';
@@ -258,12 +263,77 @@ const Player = (() => {
     setPlaybackState();
   }
 
+  // Reanudar de verdad, también desde audífono/pantalla de bloqueo:
+  // algunos navegadores rechazan o difieren play() en segundo plano y
+  // la conexión de un episodio largo (directa del origen) puede morir
+  // durante la pausa. Reintento breve y, en podcast, recarga del
+  // episodio en la misma posición si no arranca. Sin tocar la cola.
+  function armPodcastWatchdog() {
+    if (!podcastEpisode) return;
+    const startAt = activeAudio.currentTime;
+    setTimeout(() => {
+      if (!wantPlaying || !podcastEpisode || podcastReloads >= 2) return;
+      const stalled = activeAudio.paused ||
+        (activeAudio.currentTime <= startAt + 0.1 &&
+         activeAudio.readyState < 3);
+      if (!stalled) return;
+      podcastReloads++;
+      const t = activeAudio.currentTime || startAt;
+      const src = activeAudio.src;
+      if (!src) return;
+      savePodcastPos();
+      activeAudio.src = src;
+      activeAudio.load();
+      if (t > 1) activeAudio.addEventListener('loadedmetadata',
+        () => { try { activeAudio.currentTime = t; } catch {} },
+        { once: true });
+      tryPlay();
+      armPodcastWatchdog();
+    }, 3000);
+  }
+  function tryPlay() {
+    let p;
+    try { p = activeAudio.play(); } catch { p = null; }
+    if (p && p.catch) p.catch(() => {
+      // Play remoto diferido/rechazado: reintentos cortos mientras el
+      // usuario siga queriendo escuchar; si el navegador lo retiene
+      // hasta primer plano, visibilitychange lo completa al volver.
+      if (!wantPlaying || !activeAudio.paused || resumeAttempts >= 3) return;
+      resumeAttempts++;
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => { if (wantPlaying) tryPlay(); },
+        400 * resumeAttempts);
+    });
+  }
+  function resumePlayback() {
+    wantPlaying = true;
+    resumeAttempts = 0; podcastReloads = 0;
+    if (podcastEpisode) podcastError = false;
+    try { api_._eqCtx?.resume?.(); } catch {}
+    if (liveStation) {
+      // Reanudar un directo = reconectar al punto actual.
+      liveError = false;
+      activeAudio.src = liveUrl;
+      activeAudio.load();
+    }
+    tryPlay();
+    armPodcastWatchdog();
+    setPlaybackState();
+  }
+  function pausePlayback() {
+    wantPlaying = false;
+    clearTimeout(resumeTimer);
+    activeAudio.pause();
+    savePodcastPos();
+    setPlaybackState();
+  }
+
   function bindMediaKeys() {
   if (!('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
   const set = (n, f) => { try { ms.setActionHandler(n, f); } catch {} };
-  set('play', () => { if (activeAudio.paused) api_.toggle(); });
-  set('pause', () => activeAudio.pause());
+  set('play', () => { if (activeAudio.paused) resumePlayback(); });
+  set('pause', () => pausePlayback());
   set('nexttrack', () => { if (!liveStation) api_.next(true); });
   set('previoustrack', () => { if (!liveStation) api_.prev(); });
   set('seekto', d => { if (!liveStation && d && isFinite(d.seekTime)) api_.seek(d.seekTime); });
@@ -288,6 +358,7 @@ const Player = (() => {
     nextAudio.pause(); nextAudio.removeAttribute('src'); nextAudio.load();
     activeAudio.volume = 1;
     resetListened(t.id);
+    wantPlaying = true;
     setAudioSource(activeAudio, t)
       .then(() => activeAudio.play().catch(() => { }))
       .catch(() => { activeAudio.src = trackStreamUrl(t);
@@ -311,7 +382,19 @@ const Player = (() => {
     return true;
   }
   addEventListener('pagehide', () => { savePodcastPos(); if (!liveStation && !podcastEpisode) State.savePlayback(activeAudio.currentTime); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { savePodcastPos(); if (!liveStation && !podcastEpisode) State.savePlayback(activeAudio.currentTime); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      savePodcastPos();
+      if (!liveStation && !podcastEpisode) State.savePlayback(activeAudio.currentTime);
+    } else if (wantPlaying && activeAudio.paused) {
+      // El usuario pidió play (audífono/bloqueo) y el navegador lo
+      // difirió: completarlo al volver. Si pausó a propósito,
+      // wantPlaying es false y no suena nada solo.
+      resumeAttempts = 0;
+      tryPlay();
+      armPodcastWatchdog();
+    }
+  });
 
   // ---- Crossfade (escritorio y móvil) ----
   async function triggerCrossfade() {
@@ -429,11 +512,12 @@ const Player = (() => {
 
   // ---- Eventos nativos ----
   for (const el of [audio1, audio2]) {
-    el.addEventListener('play', () => { if (el !== activeAudio) return; paintPlayIcon(); setPlaybackState(); emit(); });
+    el.addEventListener('play', () => { if (el !== activeAudio) return; resumeAttempts = 0; paintPlayIcon(); setPlaybackState(); emit(); });
     el.addEventListener('pause', () => { if (el !== activeAudio || isCrossfading) return; paintPlayIcon(); setPlaybackState(); emit(); });
     el.addEventListener('ended', () => {
       if (el !== activeAudio || liveStation || isCrossfading) return;
       if (podcastEpisode) {
+        wantPlaying = false;
         try { localStorage.removeItem(podcastPosKey(podcastEpisode.id)); } catch {}
         paintPlayIcon(); emit(); return;
       }
@@ -482,31 +566,23 @@ const Player = (() => {
       activeAudio.volume = Number($('mini-volume')?.value ?? 1);
       activeAudio.src = url;
       activeAudio.load();
+      wantPlaying = true;
       activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
       renderMini(); updateMetadata(); emit();
     },
     stopRadio() {
       if (!liveStation) return;
+      wantPlaying = false;
       liveStation = null; liveUrl = ''; liveError = false;
       activeAudio.pause(); activeAudio.removeAttribute('src'); activeAudio.load();
       document.body.classList.remove('live-mode');
-      if (State.current) renderMini();
+      if (State.current) { renderMini(); updateMetadata(); }
       else $('mini').classList.add('hidden');
       emit();
     },
     toggle() {
-      if (!activeAudio.paused) {
-        activeAudio.pause(); savePodcastPos(); return;
-      }
-      if (podcastEpisode) podcastError = false;
-      if (liveStation) {
-        // Reanudar un directo = reconectar al punto actual, no seguir
-        // donde se pausó (el buffer viejo ya no es "en vivo").
-        liveError = false;
-        activeAudio.src = liveUrl;
-        activeAudio.load();
-      }
-      activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
+      if (!activeAudio.paused) { pausePlayback(); return; }
+      resumePlayback();
     },
     next(manual = true) {
       if (liveStation) return;
@@ -590,7 +666,8 @@ const Player = (() => {
       clearTimeout(api_._sleep);
       if (!minutes) { toast('Temporizador desactivado'); return; }
       api_._sleep = setTimeout(() => {
-        activeAudio.pause();
+        wantPlaying = false;
+        activeAudio.pause(); savePodcastPos();
         toast('🌙 Buenas noches: reproducción pausada');
       }, minutes * 60 * 1000);
       toast('🌙 La música se pausará en ' + minutes + ' min');
@@ -670,17 +747,20 @@ const Player = (() => {
           try { activeAudio.currentTime = startAt; } catch {}
         }, { once: true });
       }
+      wantPlaying = true; podcastReloads = 0;
       activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
+      armPodcastWatchdog();
       renderMini(); updateMetadata(); emit();
     },
     stopPodcast() {
       if (!podcastEpisode) return;
+      wantPlaying = false;
       savePodcastPos();
       podcastEpisode = null; podcastShow = null; podcastError = false;
       activeAudio.pause(); activeAudio.removeAttribute('src');
       activeAudio.load(); activeAudio.playbackRate = 1;
       document.body.classList.remove('podcast-mode');
-      if (State.current) renderMini();
+      if (State.current) { renderMini(); updateMetadata(); }
       else $('mini').classList.add('hidden');
       emit();
     },
