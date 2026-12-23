@@ -298,6 +298,55 @@ function trackMenu(track, { onRemove } = {}) {
   if (onRemove) item('Quitar de esta lista', onRemove);
 }
 
+// Siguiendo/recientes de podcasts: localStorage por cuenta.
+// IDs siempre como texto y sin duplicados; se guarda solo lo mínimo
+// del programa (sin descripción) para no llenar el almacenamiento.
+const PodcastStore = {
+  key: (kind, userId) => 'ss_podcast_' + kind + '_' + (userId || 'anon'),
+  cleanShow(show) {
+    const id = String(show?.id ?? '').trim();
+    if (!id || id === 'undefined' || id === 'null') return null;
+    return {
+      id, country: show.country || 'ES',
+      title: String(show.title || 'Podcast').slice(0, 120),
+      author: String(show.author || '').slice(0, 80),
+      cover: String(show.cover || ''),
+      genre: String(show.genre || '').slice(0, 40),
+      episodes: Number(show.episodes) || 0,
+      appleUrl: String(show.appleUrl || '')
+    };
+  },
+  normalize(items) {
+    const seen = new Set(), out = [];
+    for (const item of Array.isArray(items) ? items : []) {
+      const show = this.cleanShow(item);
+      if (show && !seen.has(show.id)) { seen.add(show.id); out.push(show); }
+    }
+    return out;
+  },
+  read(kind, userId) {
+    try {
+      return this.normalize(
+        JSON.parse(localStorage.getItem(this.key(kind, userId)) || '[]'));
+    } catch { return []; }
+  },
+  write(kind, userId, items) {
+    const clean = this.normalize(items).slice(0, 200);
+    localStorage.setItem(this.key(kind, userId), JSON.stringify(clean));
+    return clean;
+  },
+  // Devuelve { items, followed } o null si el programa no tiene ID válido.
+  toggle(userId, show) {
+    const clean = this.cleanShow(show);
+    if (!clean) return null;
+    const favs = this.read('favs', userId);
+    const exists = favs.some(s => s.id === clean.id);
+    const items = this.write('favs', userId, exists
+      ? favs.filter(s => s.id !== clean.id) : [clean, ...favs]);
+    return { items, followed: !exists };
+  }
+};
+
 const Views = {
   async reset(root, [token] = []) {
     $q(root, '#reset-form').onsubmit = async e => {
@@ -2496,19 +2545,13 @@ const Views = {
 
     // Siguiendo y recientes: solo en este dispositivo y por cuenta,
     // como las radios; no tocan biblioteca ni historial de canciones.
-    const storeKey = kind => 'ss_podcast_' + kind + '_' +
-      (State.user?.id || 'anon');
-    const readStore = kind => {
-      try { return JSON.parse(localStorage.getItem(storeKey(kind)) || '[]'); }
-      catch { return []; }
-    };
+    const readStore = kind => PodcastStore.read(kind, State.user?.id);
     const writeStore = (kind, items) => {
-      try {
-        localStorage.setItem(storeKey(kind),
-          JSON.stringify(items.slice(0, 60)));
-      } catch {}
+      try { return PodcastStore.write(kind, State.user?.id, items); }
+      catch { return readStore(kind); }
     };
-    const isFollowed = id => readStore('favs').some(s => s.id === id);
+    const isFollowed = id => readStore('favs')
+      .some(s => s.id === String(id ?? ''));
     const savedPos = episodeId => {
       try {
         return Number(localStorage.getItem('ss_podcast_pos_' +
@@ -2580,13 +2623,24 @@ const Views = {
     const paintCards = () =>
       list.replaceChildren(...currentShows.map(showCard));
 
+    let lastToggleAt = 0;
     function toggleFollow(show) {
-      const favs = readStore('favs');
-      const exists = favs.some(s => s.id === show.id);
-      writeStore('favs', exists
-        ? favs.filter(s => s.id !== show.id) : [show, ...favs]);
-      toast(exists ? 'Dejaste de seguir ' + show.title
-        : 'Siguiendo ' + show.title);
+      // Al seguir, la lista se repinta y el programa nuevo pasa arriba:
+      // un toque fantasma del mismo gesto podía caer sobre el corazón
+      // de otro programa ya seguido y quitarlo. Se ignora cualquier
+      // segundo toggle en 800 ms.
+      const now = Date.now();
+      if (now - lastToggleAt < 800) return;
+      lastToggleAt = now;
+      let result = null;
+      try { result = PodcastStore.toggle(State.user?.id, show); }
+      catch { /* almacenamiento lleno: se avisa abajo */ }
+      if (!result) {
+        toast('No se pudo guardar. Inténtalo otra vez.');
+        return;
+      }
+      toast(result.followed ? 'Siguiendo ' + show.title
+        : 'Dejaste de seguir ' + show.title);
       if (mode === 'favs') load();
       else { paintCards(); paintDetail(); }
     }
@@ -2611,7 +2665,8 @@ const Views = {
         : '');
       if (!url) { toast('Este episodio no tiene audio disponible'); return; }
       Player.playPodcast(episode, show, url, openShowData?.episodes);
-      const recent = readStore('recent').filter(s => s.id !== show.id);
+      const recent = readStore('recent')
+        .filter(s => s.id !== String(show.id ?? ''));
       writeStore('recent', [show, ...recent]);
       toast('🎙️ ' + show.title);
       paintDetail();
@@ -2704,13 +2759,23 @@ const Views = {
       const my = ++seq;
       paintModes();
       const q = input.value.trim();
-      if (mode !== 'top' && !q) {
-        currentShows = readStore(mode === 'favs' ? 'favs' : 'recent');
+      if (mode !== 'top') {
+        // En Siguiendo/Recientes la búsqueda filtra tu lista, no
+        // salta al catálogo: si no, parecía que tus programas
+        // seguidos habían desaparecido.
+        const saved = readStore(mode === 'favs' ? 'favs' : 'recent');
+        const needle = q.toLowerCase();
+        currentShows = needle
+          ? saved.filter(s => (s.title + ' ' + s.author)
+              .toLowerCase().includes(needle))
+          : saved;
         status.textContent = mode === 'favs'
           ? 'Podcasts que sigues' : 'Podcasts escuchados hace poco';
-        showEmpty(currentShows.length ? '' : mode === 'favs'
-          ? 'Aún no sigues ninguno: toca el corazón de un programa.'
-          : 'Aún no has escuchado ningún podcast.');
+        showEmpty(currentShows.length ? '' : q
+          ? 'Ninguno de tu lista coincide con «' + q + '».'
+          : mode === 'favs'
+            ? 'Aún no sigues ninguno: toca el corazón de un programa.'
+            : 'Aún no has escuchado ningún podcast.');
         paintCards();
         return;
       }
