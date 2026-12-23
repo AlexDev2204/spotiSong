@@ -143,7 +143,7 @@ const Router = (() => {
   const gestureBlocked = target => !document.body.classList.contains('authed') ||
     document.body.classList.contains('no-chrome') ||
     target.closest('.cards-row,.shelf,.lib-quick,.lib-chips,.mini,.nav,#support-panel,' +
-      '.modal-overlay,.modal-backdrop,input,textarea,select,[contenteditable]');
+      '.modal-overlay,.modal-backdrop,#notif-panel,.profile-menu,input,textarea,select,[contenteditable]');
   document.addEventListener('pointerdown', e => {
     if (!mobileNav() || e.pointerType === 'mouse' || gestureBlocked(e.target)) return;
     const collapsed = document.body.classList.contains('nav-collapsed');

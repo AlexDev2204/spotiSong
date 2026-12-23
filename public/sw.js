@@ -1,4 +1,4 @@
-const VERSION = 'v17';
+const VERSION = 'v18';
 const OFFLINE_CACHE = 'offline-audio';
 const COVER_CACHE = 'covers-' + VERSION;
 const MAX_COVERS = 80; // caché de carátulas acotada: nitidez sin llenar el móvil
