@@ -51,6 +51,33 @@ const Player = (() => {
     : '');
   const podcastPosKey = id => 'ss_podcast_pos_' +
     (State.user?.id || 'anon') + '_' + id;
+  // Episodio en curso persistido por cuenta: al actualizar la página
+  // el podcast vuelve en pausa en el mini-reproductor, igual que una
+  // canción. Antes solo se guardaba la posición y el episodio
+  // desaparecía al recargar.
+  const podcastNowKey = () => 'ss_podcast_now_' +
+    (State.user?.id || 'anon');
+  const savePodcastNow = () => {
+    try {
+      if (!podcastEpisode) {
+        localStorage.removeItem(podcastNowKey()); return;
+      }
+      const slimEp = e => e && ({
+        id: e.id, title: e.title, duration: e.duration,
+        publishedAt: e.publishedAt, cover: e.cover,
+        audioUrl: e.audioUrl, proxyKey: e.proxyKey
+      });
+      localStorage.setItem(podcastNowKey(), JSON.stringify({
+        episode: slimEp(podcastEpisode),
+        show: podcastShow && {
+          id: podcastShow.id, title: podcastShow.title,
+          author: podcastShow.author, cover: podcastShow.cover,
+          country: podcastShow.country
+        },
+        queue: podcastQueue.slice(0, 100).map(slimEp).filter(Boolean)
+      }));
+    } catch {}
+  };
   const savePodcastPos = () => {
     if (!podcastEpisode) return;
     try {
@@ -358,7 +385,7 @@ const Player = (() => {
     const t = State.current; if (!t) return;
     savePodcastPos();
     podcastEpisode = null; podcastShow = null; podcastError = false;
-    podcastQueue = [];
+    podcastQueue = []; savePodcastNow();
     activeAudio.playbackRate = 1;
     liveStation = null; liveUrl = ''; liveError = false;
     isCrossfading = false; preloadedTrackId = null;
@@ -379,6 +406,31 @@ const Player = (() => {
   }
   // Tras un reinicio de la página: recupera la pista y la posición, en pausa (el navegador no permite autoplay)
   function restore() {
+    // Podcast en curso primero: vuelve en pausa, listo para seguir.
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(podcastNowKey()) || 'null');
+      const url = saved?.episode && podcastUrl(saved.episode);
+      if (saved?.episode?.id && url) {
+        podcastEpisode = saved.episode;
+        podcastShow = saved.show || null;
+        podcastQueue = Array.isArray(saved.queue) && saved.queue.length
+          ? saved.queue : [saved.episode];
+        podcastError = false; wantPlaying = false;
+        activeAudio.playbackRate =
+          Number(localStorage.getItem('ss_podcast_rate') || 1) || 1;
+        activeAudio.src = url; activeAudio.load();
+        const startAt = Number(localStorage.getItem(
+          podcastPosKey(saved.episode.id)) || 0) || 0;
+        if (startAt > 5) {
+          activeAudio.addEventListener('loadedmetadata', () => {
+            try { activeAudio.currentTime = startAt; } catch {}
+          }, { once: true });
+        }
+        renderMini(); updateMetadata(); emit();
+        return true;
+      }
+    } catch {}
     const t = State.loadPlayback();
     if (t === null || !State.current) return false;
     resetListened(State.current.id);
@@ -537,6 +589,11 @@ const Player = (() => {
           return;
         }
         wantPlaying = false;
+        podcastEpisode = null; podcastShow = null;
+        podcastQueue = []; savePodcastNow();
+        if (State.current) { renderMini(); updateMetadata(); }
+        else $('mini').classList.add('hidden');
+        document.body.classList.remove('podcast-mode');
         paintPlayIcon(); emit(); return;
       }
       api_.next(false);
@@ -575,7 +632,7 @@ const Player = (() => {
       if (!station || !url) return;
       savePodcastPos();
       podcastEpisode = null; podcastShow = null; podcastError = false;
-      podcastQueue = [];
+      podcastQueue = []; savePodcastNow();
       activeAudio.playbackRate = 1;
       if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
       isCrossfading = false; preloadedTrackId = null;
@@ -769,6 +826,7 @@ const Player = (() => {
         }, { once: true });
       }
       wantPlaying = true; podcastReloads = 0;
+      savePodcastNow();
       activeAudio.play().catch(() => { paintPlayIcon(); emit(); });
       armPodcastWatchdog();
       renderMini(); updateMetadata(); emit();
@@ -778,7 +836,7 @@ const Player = (() => {
       wantPlaying = false;
       savePodcastPos();
       podcastEpisode = null; podcastShow = null; podcastError = false;
-      podcastQueue = [];
+      podcastQueue = []; savePodcastNow();
       activeAudio.pause(); activeAudio.removeAttribute('src');
       activeAudio.load(); activeAudio.playbackRate = 1;
       document.body.classList.remove('podcast-mode');

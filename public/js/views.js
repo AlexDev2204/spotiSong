@@ -325,10 +325,16 @@ const PodcastStore = {
     return out;
   },
   read(kind, userId) {
-    try {
-      return this.normalize(
-        JSON.parse(localStorage.getItem(this.key(kind, userId)) || '[]'));
-    } catch { return []; }
+    // Fusión no destructiva: si alguna vez se guardó sin usuario
+    // conocido (clave anon) y luego con cuenta, se unen ambas listas.
+    // Leer nunca pisa ni oculta programas ya guardados.
+    const load = key => {
+      try { return JSON.parse(localStorage.getItem(key) || '[]'); }
+      catch { return []; }
+    };
+    const own = load(this.key(kind, userId));
+    if (!userId) return this.normalize(own);
+    return this.normalize([...own, ...load(this.key(kind, null))]);
   },
   write(kind, userId, items) {
     const clean = this.normalize(items).slice(0, 200);
@@ -2538,7 +2544,21 @@ const Views = {
     const status = $q(root, '#podcast-status');
     const empty = $q(root, '#podcast-empty');
     const detail = $q(root, '#podcast-detail');
-    let country = 'ES', mode = 'top';
+    // Pestaña y país se recuerdan por cuenta: al actualizar la página
+    // estando en Siguiendo, sigues en Siguiendo (antes volvía a Más
+    // escuchados y parecía que tus programas habían desaparecido).
+    const uiKey = 'ss_podcast_ui_' + (State.user?.id || 'anon');
+    let savedUi = {};
+    try { savedUi = JSON.parse(localStorage.getItem(uiKey) || '{}'); }
+    catch { savedUi = {}; }
+    let country = savedUi.country === 'CO' ? 'CO' : 'ES';
+    let mode = ['top', 'favs', 'recent'].includes(savedUi.mode)
+      ? savedUi.mode : 'top';
+    const saveUi = () => {
+      try {
+        localStorage.setItem(uiKey, JSON.stringify({ mode, country }));
+      } catch {}
+    };
     let seq = 0, timer = null;
     let currentShows = [];
     let openShowData = null; // { show, episodes }
@@ -2811,10 +2831,12 @@ const Views = {
     }
 
     root.querySelectorAll('[data-pcountry]').forEach(chip => {
-      chip.onclick = () => { country = chip.dataset.pcountry; load(); };
+      chip.onclick = () => {
+        country = chip.dataset.pcountry; saveUi(); load();
+      };
     });
     root.querySelectorAll('[data-pmode]').forEach(chip => {
-      chip.onclick = () => { mode = chip.dataset.pmode; load(); };
+      chip.onclick = () => { mode = chip.dataset.pmode; saveUi(); load(); };
     });
     input.addEventListener('input', () => {
       clearTimeout(timer);
