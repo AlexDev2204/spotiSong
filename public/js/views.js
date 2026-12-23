@@ -505,6 +505,7 @@ const Views = {
     };
 
     const sections = $q(root, '#home-sections');
+    if (!sections) return;
     sections.replaceChildren(skeletonShelf(), skeletonShelf());
 
     // Filtros Todo / Música / Listas
@@ -528,8 +529,10 @@ const Views = {
       api('/music/trending').catch(() => [])
     ]);
 
+    if (!root.isConnected) return; // navegó a otra vista mientras cargaba
     // Accesos rápidos: Me gusta + tus listas recientes
     const quick = $q(root, '#quick');
+    if (!quick) return;
     quick.replaceChildren();
     playlists.slice(0, 8).forEach(p => {
       const a = el('a', 'quick-tile' + (p.isFavorites ? ' quick-favs' : ''));
@@ -1035,7 +1038,7 @@ const Views = {
           lists.sort((a, b) => a.name.localeCompare(b.name, 'es'));
         }
         if (sort.value === 'count') lists.sort((a, b) => b.count - a.count);
-        const grid = el('div', 'grid');
+        const grid = el('div', 'cards-row lib-row lib-playlists');
         grid.append(...lists.map(playlistTile));
         box.append(grid);
       } else if (section.kind === 'tracks') {
@@ -1087,6 +1090,7 @@ const Views = {
     };
 
     const paintQuick = () => {
+      if (!quickBox || !quickBox.isConnected) return;
       const t = model.totals;
       const tiles = [
         ['♥', 'Me gusta', t.favorites + ' canciones', () => {
@@ -1114,7 +1118,7 @@ const Views = {
     };
 
     const paint = () => {
-      if (!model) return;
+      if (!model || !sectionsBox || !sectionsBox.isConnected) return;
       paintQuick();
       const sections = Experience.LibraryModel
         .filter(model, search.value, filter);

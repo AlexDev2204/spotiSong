@@ -70,19 +70,25 @@ const Router = (() => {
     if (my !== seq) return;
 
     if (cleanup) { cleanup(); cleanup = null; }
-    app.replaceChildren();
-    app.innerHTML = html;
+    // Contenedor nuevo por vista: si una vista async termina de cargar
+    // cuando ya navegaste a otra, su raíz queda desconectada y los
+    // guardas isConnected impiden pintar (o explotar) en la vista nueva.
+    const viewRoot = document.createElement('div');
+    viewRoot.className = 'view-root';
+    viewRoot.innerHTML = html;
+    app.replaceChildren(viewRoot);
     paintChrome(name, authed);
     mainWrap.scrollTo(0, 0);
 
     try {
-      const c = await Views[name](app, params.map(decodeURIComponent));
+      const c = await Views[name](viewRoot, params.map(decodeURIComponent));
       if (my !== seq) { if (typeof c === 'function') c(); return; }
       cleanup = typeof c === 'function' ? c : null;
       paintChrome(name, !!State.token);
     } catch (e) {
+      if (my !== seq) return; // error de una vista ya abandonada
       console.error('Vista', name, e);
-      app.append(Object.assign(document.createElement('p'), { className: 'err', textContent: 'Error al mostrar la vista: ' + e.message }));
+      viewRoot.append(Object.assign(document.createElement('p'), { className: 'err', textContent: 'Error al mostrar la vista: ' + e.message }));
     }
   }
 
@@ -136,7 +142,7 @@ const Router = (() => {
   let navGesture = null;
   const gestureBlocked = target => !document.body.classList.contains('authed') ||
     document.body.classList.contains('no-chrome') ||
-    target.closest('.cards-row,.shelf,.mini,.nav,#support-panel,' +
+    target.closest('.cards-row,.shelf,.lib-quick,.lib-chips,.mini,.nav,#support-panel,' +
       '.modal-overlay,.modal-backdrop,input,textarea,select,[contenteditable]');
   document.addEventListener('pointerdown', e => {
     if (!mobileNav() || e.pointerType === 'mouse' || gestureBlocked(e.target)) return;

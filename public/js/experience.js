@@ -162,7 +162,8 @@ const Experience = (() => {
     const blocked = target => !document.body.classList.contains('authed') ||
       !REFRESH_ROUTES.includes(route()) ||
       target.closest('input,textarea,select,[contenteditable],' +
-        '.modal-backdrop,.modal-overlay,#support-panel,.mini,.nav');
+        '.modal-backdrop,.modal-overlay,#support-panel,.mini,.nav,' +
+        '.lib-quick,.lib-chips,.cards-row,.shelf');
 
     let gesture = null;
     const paint = dy => {

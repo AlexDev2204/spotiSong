@@ -1324,8 +1324,11 @@ body.podcast-mode #mini-repeat{display:none}
 
 /* ---------- Biblioteca dinámica ---------- */
 .library-sub{margin:-8px 0 4px;max-width:560px}
-.lib-quick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0 6px}
-.lib-quick-tile{display:flex;align-items:center;gap:12px;text-align:left;
+.lib-quick{display:flex;gap:10px;margin:16px 0 6px;overflow-x:auto;overflow-y:hidden;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none;
+  scroll-snap-type:x proximity;padding:2px 2px 10px;touch-action:pan-x pan-y}
+.lib-quick::-webkit-scrollbar{display:none}
+.lib-quick-tile{flex:0 0 176px;scroll-snap-align:start;display:flex;align-items:center;gap:12px;text-align:left;
   background:rgba(255,255,255,.08);border-radius:12px;padding:12px 14px;
   min-height:64px;transition:background .15s,transform .12s;color:var(--tx)}
 .lib-quick-tile:hover{background:rgba(255,255,255,.15)}
@@ -1364,7 +1367,7 @@ body.podcast-mode #mini-repeat{display:none}
   background:var(--panel);flex:none}
 .lib-download-badge{color:var(--ac);font-size:17px;padding:0 6px}
 @media(max-width:900px){
-  .lib-quick{grid-template-columns:repeat(2,1fr)}
+  .lib-quick-tile{flex-basis:158px}
   .lib-card{flex-basis:138px}
   .offline-banner{bottom:calc(var(--nav) + var(--player) + 12px + env(safe-area-inset-bottom))}
 }
@@ -1372,4 +1375,11 @@ body.podcast-mode #mini-repeat{display:none}
   .lib-quick-tile{padding:10px;gap:9px}
   .lib-quick-icon{width:34px;height:34px;font-size:16px}
   .lib-empty-box{flex-direction:column;align-items:flex-start}
+}
+
+/* Tus listas: fila deslizable a la izquierda, tarjetas sin encoger */
+.lib-playlists .library-tile{flex:0 0 var(--card);scroll-snap-align:start}
+@media(max-width:520px){
+  .lib-playlists .library-tile{flex-basis:138px;width:138px}
+  .lib-playlists .tile img,.lib-playlists .library-tile .tile-favs{width:100%;height:auto;aspect-ratio:1}
 }
