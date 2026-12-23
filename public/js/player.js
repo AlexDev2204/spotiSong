@@ -42,6 +42,13 @@ const Player = (() => {
   // Sin cola, caché ni descargas; guarda la posición por cuenta y
   // episodio en este dispositivo para reanudar donde ibas.
   let podcastEpisode = null, podcastShow = null, podcastError = false;
+  // Continuidad: episodios del programa en el orden del listado que
+  // ve el usuario; al terminar uno sigue el siguiente de esa lista.
+  let podcastQueue = [];
+  const podcastUrl = episode => episode?.audioUrl || (episode?.proxyKey
+    ? '/api/podcasts/stream/' + encodeURIComponent(episode.proxyKey) +
+      '?token=' + encodeURIComponent(State.token || '')
+    : '');
   const podcastPosKey = id => 'ss_podcast_pos_' +
     (State.user?.id || 'anon') + '_' + id;
   const savePodcastPos = () => {
@@ -351,6 +358,7 @@ const Player = (() => {
     const t = State.current; if (!t) return;
     savePodcastPos();
     podcastEpisode = null; podcastShow = null; podcastError = false;
+    podcastQueue = [];
     activeAudio.playbackRate = 1;
     liveStation = null; liveUrl = ''; liveError = false;
     isCrossfading = false; preloadedTrackId = null;
@@ -517,8 +525,18 @@ const Player = (() => {
     el.addEventListener('ended', () => {
       if (el !== activeAudio || liveStation || isCrossfading) return;
       if (podcastEpisode) {
-        wantPlaying = false;
+        // Terminado = completado: no reanudar al final. Sigue el
+        // siguiente capítulo del listado; si era el último, para.
         try { localStorage.removeItem(podcastPosKey(podcastEpisode.id)); } catch {}
+        const i = podcastQueue.findIndex(e => e.id === podcastEpisode.id);
+        const nextEp = i >= 0 ? podcastQueue[i + 1] : null;
+        const nextUrl = nextEp ? podcastUrl(nextEp) : '';
+        if (nextEp && nextUrl) {
+          toast('🎙️ Siguiente capítulo: ' + nextEp.title);
+          api_.playPodcast(nextEp, podcastShow, nextUrl, podcastQueue);
+          return;
+        }
+        wantPlaying = false;
         paintPlayIcon(); emit(); return;
       }
       api_.next(false);
@@ -557,6 +575,7 @@ const Player = (() => {
       if (!station || !url) return;
       savePodcastPos();
       podcastEpisode = null; podcastShow = null; podcastError = false;
+      podcastQueue = [];
       activeAudio.playbackRate = 1;
       if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
       isCrossfading = false; preloadedTrackId = null;
@@ -721,7 +740,7 @@ const Player = (() => {
     get podcastShow() { return podcastShow; },
     get podcastError() { return podcastError; },
     // Carga un episodio sin tocar cola ni historial de canciones.
-    playPodcast(episode, show, url) {
+    playPodcast(episode, show, url, episodes) {
       if (!episode || !url) return;
       if (podcastEpisode?.id === episode.id) { api_.toggle(); return; }
       savePodcastPos();
@@ -731,6 +750,8 @@ const Player = (() => {
       liveStation = null; liveUrl = ''; liveError = false;
       podcastEpisode = episode; podcastShow = show || null;
       podcastError = false;
+      podcastQueue = Array.isArray(episodes) && episodes.length
+        ? episodes.slice() : [episode];
       resetListened(null);
       activeAudio.volume = Number($('mini-volume')?.value ?? 1);
       activeAudio.playbackRate =
@@ -757,6 +778,7 @@ const Player = (() => {
       wantPlaying = false;
       savePodcastPos();
       podcastEpisode = null; podcastShow = null; podcastError = false;
+      podcastQueue = [];
       activeAudio.pause(); activeAudio.removeAttribute('src');
       activeAudio.load(); activeAudio.playbackRate = 1;
       document.body.classList.remove('podcast-mode');
@@ -784,8 +806,7 @@ const Player = (() => {
   $('mini-repeat')?.addEventListener('click', api_.cycleRepeat);
   $('mini-prev')?.addEventListener('click', api_.prev);
   $('mini-open')?.addEventListener('click', () => {
-    location.hash = liveStation ? '#/radios'
-      : podcastEpisode ? '#/podcasts' : '#/player';
+    location.hash = liveStation ? '#/radios' : '#/player';
   });
 
   $('mini-like')?.addEventListener('click', async () => {
@@ -816,8 +837,7 @@ const Player = (() => {
   $('mini-open')?.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      location.hash = liveStation ? '#/radios'
-      : podcastEpisode ? '#/podcasts' : '#/player';
+      location.hash = liveStation ? '#/radios' : '#/player';
     }
   });
   paintPlayIcon(); paintModes();

@@ -22,7 +22,7 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 ### 🎙️ Podcasts
 - Programas de España y Colombia con los más escuchados, buscador y detalle de cada programa con sus episodios.
 - Sigue tus programas favoritos y ten a mano los que escuchaste hace poco.
-- Cada episodio recuerda dónde lo dejaste y continúa desde ahí, con saltos de −15/+30 segundos y velocidad ajustable de 0,75× a 2×.
+- Cada episodio recuerda dónde lo dejaste y continúa desde ahí, con saltos de −15/+30 segundos, velocidad ajustable de 0,75× a 2× y siguiente capítulo automático al terminar. Toca la carátula en el reproductor para verla a pantalla completa.
 
 ### 📻 Radios en vivo
 - Miles de emisoras reales de España, Colombia y todo el mundo, con búsqueda por país y género.

@@ -1203,9 +1203,6 @@ body.live-mode .mini-center{justify-content:center}
 .podcast-info h2{margin:0 0 4px}
 .podcast-desc{display:-webkit-box;-webkit-line-clamp:4;
   -webkit-box-orient:vertical;overflow:hidden}
-.podcast-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;
-  margin:16px 0 4px}
-.podcast-controls .btn{min-height:44px}
 .podcast-rates{flex-wrap:wrap}
 .podcast-rates .chip{min-height:40px}
 .podcast-episodes{display:grid;gap:8px;margin-top:14px}
@@ -1232,7 +1229,6 @@ body.podcast-mode #mini-repeat{display:none}
   .podcast-head{flex-direction:column}
   .podcast-cover{width:96px;height:96px}
   .podcast-detail{padding:14px}
-  .podcast-controls .btn{flex:1}
 }
 
 /* Sin barra universal: cada sección busca lo suyo; campana y perfil

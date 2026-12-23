@@ -2610,7 +2610,7 @@ const Views = {
           '?token=' + encodeURIComponent(State.token || '')
         : '');
       if (!url) { toast('Este episodio no tiene audio disponible'); return; }
-      Player.playPodcast(episode, show, url);
+      Player.playPodcast(episode, show, url, openShowData?.episodes);
       const recent = readStore('recent').filter(s => s.id !== show.id);
       writeStore('recent', [show, ...recent]);
       toast('🎙️ ' + show.title);
@@ -2642,37 +2642,6 @@ const Views = {
       head.append(img, info);
 
       const nodes = [head];
-      // Controles del episodio en curso: saltos y velocidad.
-      if (Player.podcast &&
-          episodes.some(e => e.id === Player.podcast.id)) {
-        const bar = el('div', 'podcast-controls');
-        const back = el('button', 'btn ghost', '−15 s');
-        back.type = 'button';
-        back.setAttribute('aria-label', 'Retroceder 15 segundos');
-        back.onclick = () => Player.skip(-15);
-        const playBtn = el('button', 'btn',
-          Player.audio.paused ? '▶ Reproducir' : '❚❚ Pausar');
-        playBtn.type = 'button';
-        playBtn.onclick = () => Player.toggle();
-        const fwd = el('button', 'btn ghost', '+30 s');
-        fwd.type = 'button';
-        fwd.setAttribute('aria-label', 'Adelantar 30 segundos');
-        fwd.onclick = () => Player.skip(30);
-        bar.append(back, playBtn, fwd);
-        const rates = el('div', 'chips podcast-rates');
-        [0.75, 1, 1.25, 1.5, 2].forEach(rate => {
-          const chip = el('button',
-            'chip' + ((Player.audio.playbackRate || 1) === rate ? ' on' : ''),
-            rate + '×');
-          chip.type = 'button';
-          chip.setAttribute('aria-label', 'Velocidad ' + rate);
-          chip.onclick = () => { Player.setPodcastRate(rate); paintDetail(); };
-          rates.append(chip);
-        });
-        bar.append(rates);
-        nodes.push(bar);
-      }
-
       const listBox = el('div', 'podcast-episodes');
       if (!episodes.length) {
         listBox.append(el('p', 'muted radio-empty',
