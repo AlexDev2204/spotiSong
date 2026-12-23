@@ -1,17 +1,26 @@
 <div class="jamendo-view">
-  <header class="radios-head">
-    <h1>Descubre independiente <span class="source-badge">Jamendo</span></h1>
-    <p class="muted">Canciones completas de artistas independientes,
-      en tu reproductor, con cola, listas y favoritos.</p>
+  <header class="music-hero">
+    <p class="music-hero-kicker">🎵 Descubre algo nuevo hoy</p>
+    <h1>Música</h1>
+    <p class="music-hero-sub">Música independiente para descubrir: artistas de
+      todo el mundo, canciones completas en tu reproductor, con cola,
+      listas y favoritos.</p>
+    <div class="music-genres" aria-label="Explorar por género">
+      <button type="button" class="chip music-genre" data-q="pop">Pop</button>
+      <button type="button" class="chip music-genre" data-q="rock">Rock</button>
+      <button type="button" class="chip music-genre" data-q="latin">Latino</button>
+      <button type="button" class="chip music-genre" data-q="chillout">Chill</button>
+      <button type="button" class="chip music-genre" data-q="jazz">Jazz</button>
+    </div>
   </header>
 
   <input type="search" id="jamendo-q" class="radio-search"
-    placeholder="Buscar en Jamendo…" aria-label="Buscar en Jamendo"
+    placeholder="Buscar música independiente…" aria-label="Buscar música independiente"
     autocomplete="off">
 
   <p id="jamendo-status" class="muted radio-status" role="status"></p>
   <div id="jamendo-unavailable" class="jamendo-unavailable hidden">
-    <p><b>Descubre independiente llega muy pronto</b></p>
+    <p><b>Música llega muy pronto</b></p>
     <p class="muted">Estamos preparando esta sección para ti. Vuelve en un rato y a escuchar.</p>
   </div>
   <div id="jamendo-shelves"></div>

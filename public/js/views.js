@@ -995,7 +995,7 @@ const Views = {
       titles.append(el('h2', '', section.title));
       const sub = section.key === 'favorites' && section.jamendoCount
         ? section.count + ' canciones · ' + section.jamendoCount +
-          ' de Jamendo'
+          ' independientes'
         : section.count + (section.count === 1 ? ' elemento' : ' elementos');
       titles.append(el('span', 'muted lib-count', sub));
       head.append(titles);
@@ -2945,7 +2945,7 @@ const Views = {
 
     async function loadHome() {
       const my = ++seq;
-      status.textContent = 'Cargando Jamendo…';
+      status.textContent = 'Cargando música…';
       shelvesBox.replaceChildren(skeletonShelf(), skeletonShelf());
       resultsBox.replaceChildren();
       showEmpty('');
@@ -2963,19 +2963,19 @@ const Views = {
         shelvesBox.replaceChildren(...(data.shelves || [])
           .map(s => shelf(s.title, s.tracks, s.subtitle)).filter(Boolean));
         showEmpty(shelvesBox.children.length ? ''
-          : 'Jamendo no devolvió canciones ahora mismo.');
+          : 'No hay canciones disponibles ahora mismo.');
       } catch {
         if (my !== seq || !root.isConnected) return;
         status.textContent = '';
         shelvesBox.replaceChildren();
-        showEmpty('No se pudo cargar Jamendo. Revisa la conexión ' +
+        showEmpty('No se pudo cargar la música. Revisa la conexión ' +
           'y vuelve a intentarlo.');
       }
     }
 
     async function search(q) {
       const my = ++seq;
-      status.textContent = 'Buscando «' + q + '» en Jamendo…';
+      status.textContent = 'Buscando «' + q + '»…';
       showEmpty('');
       try {
         const data = await api('/jamendo/search?q=' +
@@ -2988,19 +2988,29 @@ const Views = {
         }
         unavailable.classList.add('hidden');
         shelvesBox.replaceChildren();
-        status.textContent = 'Resultados en Jamendo para «' + q + '»';
+        status.textContent = 'Resultados para «' + q + '»';
         resultsBox.replaceChildren(trackList(data.tracks || []));
         showEmpty(data.tracks?.length ? ''
-          : 'Sin resultados en Jamendo para «' + q + '».');
+          : 'Sin resultados para «' + q + '».');
       } catch {
         if (my !== seq || !root.isConnected) return;
         status.textContent = '';
-        showEmpty('No se pudo buscar en Jamendo.');
+        showEmpty('No se pudo buscar. Revisa la conexión y vuelve a intentarlo.');
       }
     }
 
+    root.querySelectorAll('.music-genre').forEach(chip => {
+      chip.onclick = () => {
+        root.querySelectorAll('.music-genre')
+          .forEach(c => c.classList.toggle('on', c === chip));
+        input.value = chip.dataset.q;
+        search(chip.dataset.q);
+      };
+    });
     input.addEventListener('input', () => {
       clearTimeout(timer);
+      root.querySelectorAll('.music-genre')
+        .forEach(c => c.classList.remove('on'));
       const q = input.value.trim();
       timer = setTimeout(() => q ? search(q) : loadHome(), 350);
     });

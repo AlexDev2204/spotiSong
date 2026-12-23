@@ -14,9 +14,9 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 - Reproductor completo con cola editable, canciones relacionadas, crossfade configurable, aleatorio, repetir, letras sincronizadas, ecualizador, temporizador de apagado y modo DJ.
 - Lo que escuchas se guarda en tu dispositivo para que la siguiente vez suene al instante, incluso con mala conexión.
 
-### 🌿 Descubre independiente con Jamendo
-- Canciones completas de artistas independientes de todo el mundo, dentro del reproductor de spotiSong.
-- Populares y estanterías por género y estado de ánimo: pop, rock, latino, chill, jazz y más.
+### 🎵 Música
+- Música independiente para descubrir: canciones completas de artistas de todo el mundo, dentro del reproductor de spotiSong, con cola, listas y favoritos.
+- Populares ahora y estanterías por género y estado de ánimo: pop, rock, ritmos latinos, chill, jazz y más, con accesos rápidos por género.
 - Añádelas a tus listas y favoritos como cualquier otra canción, con el crédito del artista y su enlace en Jamendo siempre visibles.
 
 ### 🎙️ Podcasts
@@ -31,7 +31,7 @@ Entra, busca lo que te apetezca y dale al play. Sin suscripción obligatoria, si
 
 ### 📚 Tu biblioteca
 - Todo tu mundo en un solo sitio y siempre al día: acceso rápido a tu “Me gusta”, tus listas, los podcasts que sigues, tus radios favoritas y lo guardado en tu dispositivo, con conteos reales.
-- Secciones vivas de listas propias, colaborativas e inteligentes, favoritos recientes (incluido Jamendo), podcasts seguidos y recientes, radios favoritas y recientes, descargas y lo escuchado hace poco, con un buscador que filtra todo lo tuyo.
+- Secciones vivas de listas propias, colaborativas e inteligentes, favoritos recientes (incluida la música independiente), podcasts seguidos y recientes, radios favoritas y recientes, descargas y lo escuchado hace poco, con un buscador que filtra todo lo tuyo.
 - Todo ligado a tu cuenta: tus listas, favoritos, historial y ajustes te acompañan en cualquier dispositivo.
 - Desliza hacia abajo para refrescar cualquier sección, con su flecha y su animación de carga. Y si se cae la conexión, un mini-juego de atrapar notas te acompaña mientras spotiSong vuelve solo en cuanto regresa internet; tu música guardada sigue sonando.
 
@@ -74,7 +74,7 @@ Al confirmar “Ya doné”, tu solicitud queda ligada a tu cuenta y el administ
 
 ## 🆕 Novedades
 
-- **Jamendo y Podcasts**: música independiente on-demand y una sección completa de podcasts de 18 países con categorías, con seguir programas, reanudación de episodios, saltos y velocidad de reproducción.
+- **Música y Podcasts**: música independiente on-demand (con su atribución a Jamendo) y una sección completa de podcasts de 18 países con categorías, con seguir programas, reanudación de episodios, saltos y velocidad de reproducción.
 - **Búsqueda en cada sección y carátula ampliable**: cada rincón de la app busca lo suyo sin barras duplicadas, y tocando la carátula del reproductor la ves a pantalla completa.
 - **Radios en vivo**: emisoras de España, Colombia y el mundo con búsqueda, géneros, favoritas y recientes.
 - **Caché automática**: tus canciones se guardan en el dispositivo para sonar al instante la próxima vez.

@@ -24,14 +24,20 @@ exports.configured = () => !!String(process.env.JAMENDO_CLIENT_ID || '').trim();
 
 // Estanterías de la sección: populares + géneros/ánimos de Jamendo.
 const SHELVES = [
-  { key: 'popular', title: 'Populares en Jamendo',
-    subtitle: 'Lo más escuchado del catálogo independiente',
+  { key: 'popular', title: 'Populares ahora',
+    subtitle: 'Lo más escuchado entre artistas independientes',
     params: { order: 'popularity_total' } },
-  { key: 'pop', title: 'Pop independiente', params: { tags: 'pop' } },
-  { key: 'rock', title: 'Rock independiente', params: { tags: 'rock' } },
-  { key: 'latin', title: 'Latino', params: { tags: 'latin' } },
-  { key: 'chill', title: 'Para relajarte', params: { tags: 'chillout' } },
-  { key: 'jazz', title: 'Jazz y clásica', params: { tags: 'jazz' } }
+  { key: 'pop', title: 'Pop independiente',
+    subtitle: 'Melodías para cantar y bailar', params: { tags: 'pop' } },
+  { key: 'rock', title: 'Rock independiente',
+    subtitle: 'Guitarras con energía', params: { tags: 'rock' } },
+  { key: 'latin', title: 'Ritmos latinos',
+    subtitle: 'Sabor latino de artistas independientes',
+    params: { tags: 'latin' } },
+  { key: 'chill', title: 'Para relajarte',
+    subtitle: 'Chill para bajar el ritmo', params: { tags: 'chillout' } },
+  { key: 'jazz', title: 'Jazz y clásica',
+    subtitle: 'Para escuchar con calma', params: { tags: 'jazz' } }
 ];
 exports.SHELVES = SHELVES;
 

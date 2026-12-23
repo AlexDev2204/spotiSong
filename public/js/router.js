@@ -49,7 +49,7 @@ const Router = (() => {
       : name === 'wrapped' ? 'Tu Wrapped · spotiSong'
       : name === 'settings' ? 'Configuración · spotiSong'
       : name === 'radios' ? 'Radios en vivo · spotiSong'
-      : name === 'jamendo' ? 'Jamendo · spotiSong'
+      : name === 'jamendo' ? 'Música · spotiSong'
       : name === 'podcasts' ? 'Podcasts · spotiSong'
       : 'spotiSong';
   }

@@ -10,7 +10,7 @@ router.get('/home', requireAuth, async (req, res) => {
   try { res.json(await jamendo.home()); }
   catch (e) {
     console.error('jamendo home error:', e.message);
-    res.status(502).json({ error: 'No se pudo cargar Jamendo' });
+    res.status(502).json({ error: 'No se pudo cargar la música' });
   }
 });
 
@@ -21,7 +21,7 @@ router.get('/search', requireAuth, async (req, res) => {
   try { res.json(await jamendo.search(q, limit)); }
   catch (e) {
     console.error('jamendo search error:', e.message);
-    res.status(502).json({ error: 'No se pudo buscar en Jamendo' });
+    res.status(502).json({ error: 'No se pudo buscar música' });
   }
 });
 

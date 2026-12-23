@@ -1198,6 +1198,31 @@ body.live-mode .mini-center{justify-content:center}
 .full.live-full #fp-like,.full.live-full #fp-shuffle,.full.live-full #fp-prev,
 .full.live-full #fp-next,.full.live-full #fp-repeat{display:none}
 
+/* Música (independiente): cabecera llamativa y géneros */
+.music-home-card{background:linear-gradient(120deg,#3b1d5e,#232323 65%);
+  border-color:rgba(167,139,250,.45)}
+.music-hero{position:relative;overflow:hidden;border-radius:var(--radius-lg);
+  padding:26px 24px 22px;margin-bottom:18px;
+  background:radial-gradient(560px 280px at 85% -20%,rgba(167,139,250,.5),transparent 60%),
+    radial-gradient(480px 260px at 0% 120%,rgba(30,215,96,.35),transparent 60%),
+    linear-gradient(120deg,#2a1650,#1a1a1a 70%);
+  border:1px solid rgba(167,139,250,.4)}
+.music-hero::after{content:"♪";position:absolute;right:18px;top:-26px;
+  font-size:150px;line-height:1;color:rgba(255,255,255,.08);
+  transform:rotate(14deg);pointer-events:none}
+.music-hero-kicker{margin:0 0 6px;font-weight:800;font-size:13px;
+  letter-spacing:.04em;text-transform:uppercase;color:var(--ac)}
+.music-hero h1{margin:0;font-size:clamp(38px,6vw,58px);letter-spacing:-.02em}
+.music-hero-sub{max-width:620px;margin:10px 0 16px;font-size:16.5px;
+  color:#e8e8e8;position:relative;z-index:1}
+.music-genres{display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:1}
+.music-genre{min-height:40px;cursor:pointer}
+.music-genre.on{background:var(--ac);color:#000;border-color:var(--ac)}
+@media(max-width:640px){
+  .music-hero{padding:20px 16px 18px}
+  .music-hero::after{font-size:104px;right:6px}
+  .music-hero-sub{font-size:15px}
+}
 /* Jamendo y Podcasts */
 .source-badge{display:inline-flex;align-items:center;background:var(--panel-2);
   color:var(--mute);font-size:10.5px;font-weight:800;letter-spacing:.06em;
